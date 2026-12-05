@@ -474,6 +474,26 @@ const UI: &[Field] = &[
         },
     },
     Field {
+        key: "displayMode",
+        read: |config, value, name, problems| {
+            config.ui_display_mode = match value.as_str() {
+                Some("standard") => Some(DisplayMode::Standard),
+                Some("compact") => Some(DisplayMode::Compact),
+                _ => {
+                    problems.push(t!("config-display-mode-invalid", name = name));
+                    None
+                }
+            };
+        },
+        write: |config| {
+            let value = match config.ui_display_mode? {
+                DisplayMode::Standard => "standard",
+                DisplayMode::Compact => "compact",
+            };
+            Some(Json::String(value.into()))
+        },
+    },
+    Field {
         // `titleBarStyle` 在配置中是字符串，读入后只保留是否用系统的标题栏。
         key: "titleBarStyle",
         read: |config, value, name, problems| match value.as_str() {

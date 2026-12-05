@@ -68,13 +68,14 @@ impl App {
     ///
     /// 不由应用绘制标题栏或窗口全屏时为空矩形。
     pub(in crate::app) fn place_window_controls(&mut self) {
+        let margin = crate::theme::island_margin(self.display_mode());
         let l = &mut self.layout;
         l.controls = Rect::default();
         if !self.window.controls || self.window.fullscreen {
             return;
         }
-        let top = ISLAND_MARGIN + (TOP_BAR - BUTTON) / 2.0;
-        let right = l.window.right() - ISLAND_MARGIN - 6.0;
+        let top = margin + (TOP_BAR - BUTTON) / 2.0;
+        let right = l.window.right() - margin - 6.0;
         l.controls = Rect::new(right - WINDOW_CONTROLS_W, top, WINDOW_CONTROLS_W, BUTTON);
         let end = l.controls.x - TAB_GAP;
         if l.tabs.right() > end {

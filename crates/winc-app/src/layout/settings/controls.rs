@@ -158,6 +158,7 @@ impl Setting {
             | Setting::Language
             | Setting::BackgroundImage
             | Setting::BackgroundFit
+            | Setting::DisplayMode
             | Setting::TextWidth
             | Setting::SplitPreviewPosition
             | Setting::OutlinePosition

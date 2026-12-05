@@ -104,6 +104,12 @@ impl App {
                 crate::layout::background_fit_label(choice).to_owned(),
                 false,
             )
+        } else if setting == Setting::DisplayMode {
+            let choice = self.display_mode();
+            (
+                crate::layout::display_mode_label(choice).to_owned(),
+                false,
+            )
         } else if setting == Setting::BackgroundImage {
             let name = (self.config.ui_background_image.as_deref())
                 .map(|path| winc_editor::display_name(std::path::Path::new(path)).into_owned());

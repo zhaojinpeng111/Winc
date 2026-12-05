@@ -13,6 +13,14 @@ pub fn background_fit_label(choice: winc_config::BackgroundFit) -> &'static str 
     }
 }
 
+/// 返回「显示模式」中选项 `choice` 的名字。
+pub fn display_mode_label(choice: winc_config::DisplayMode) -> &'static str {
+    match choice {
+        winc_config::DisplayMode::Standard => t!("settings-display-mode-standard"),
+        winc_config::DisplayMode::Compact => t!("settings-display-mode-compact"),
+    }
+}
+
 /// 返回「Markdown 预览正文宽度」中选项 `choice` 的名字。
 pub fn text_width_label(choice: winc_config::TextWidth) -> &'static str {
     use winc_config::TextWidth::{Full, Standard, Wide};

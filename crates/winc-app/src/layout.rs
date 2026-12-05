@@ -119,6 +119,8 @@ impl Layout {
     /// - `picker_rows`：快速打开面板的结果行数，0 为关闭。
     /// - `gutter_width`：行号栏的宽度。
     /// - `status_height`：窗口底部留给状态栏的高度。
+    /// - `island_margin`：窗口边缘到卡片的留白（随显示模式变化）。
+    /// - `island_gap`：卡片之间的间距（随显示模式变化）。
     #[allow(clippy::too_many_arguments)]
     pub fn compute(
         width: f32,
@@ -129,6 +131,8 @@ impl Layout {
         picker_rows: usize,
         gutter_width: f32,
         status_height: f32,
+        island_margin: f32,
+        island_gap: f32,
     ) -> Layout {
         let window = Rect::new(0.0, 0.0, width, height);
         let status = Rect::new(0.0, height - status_height, width, status_height);
@@ -141,29 +145,29 @@ impl Layout {
             .round();
         let visible_w = (full_w * shown.clamp(0.0, 1.0)).round();
         let side_x = visible_w - full_w;
-        // 侧栏占据的一列宽 `full_w`：左侧和上方留出 `ISLAND_MARGIN`，右侧留出卡片间距的一半，
+        // 侧栏占据的一列宽 `full_w`：左侧和上方留出 `island_margin`，右侧留出卡片间距的一半，
         // 其余是侧栏卡片。
-        let m = ISLAND_MARGIN;
+        let m = island_margin;
+        let bar_end = m + TOP_BAR;
         let sidebar = Rect::new(
             side_x + m,
             m,
-            full_w - m - ISLAND_GAP / 2.0,
+            full_w - m - island_gap / 2.0,
             (body_h - m).max(0.0),
         );
-        let sidebar_header = Rect::new(sidebar.x, TOP_BAR_END, sidebar.w, SIDEBAR_HEADER);
+        let sidebar_header = Rect::new(sidebar.x, bar_end, sidebar.w, SIDEBAR_HEADER);
         let tree = Rect::new(
             sidebar.x,
             sidebar_header.bottom(),
             sidebar.w,
             (body_h - sidebar_header.bottom()).max(0.0),
         );
-        // 侧栏动画进行中（`shown` 小于 1）不显示分隔条，因此不能拖动；显示时宽 6 像素
-        // （`ISLAND_GAP`）。
+        // 侧栏动画进行中（`shown` 小于 1）不显示分隔条，因此不能拖动；显示时宽 6 像素。
         let splitter_w = if shown >= 1.0 { 6.0 } else { 0.0 };
         let splitter = Rect::new(visible_w - 3.0, 0.0, splitter_w, body_h);
 
-        // 编辑区卡片从侧栏卡片右侧的间距之后开始；侧栏隐藏时与窗口左边缘相隔 `ISLAND_MARGIN`。
-        let main_x = (visible_w + ISLAND_GAP / 2.0).max(m);
+        // 编辑区卡片从侧栏卡片右侧的间距之后开始；侧栏隐藏时与窗口左边缘相隔 `island_margin`。
+        let main_x = (visible_w + island_gap / 2.0).max(m);
         let main_w = (width - m - main_x).max(0.0);
         let top_bar = Rect::new(main_x, m, main_w, TOP_BAR);
 
@@ -172,7 +176,7 @@ impl Layout {
         // 侧栏展开时开关右边是视图切换图标（`view_tabs`）。
         let button_y = m + (TOP_BAR - BUTTON) / 2.0;
         let sidebar_button = Rect::new(
-            first_button_x(icons::SIDEBAR_WIDTH),
+            first_button_x(icons::SIDEBAR_WIDTH, m),
             button_y,
             BUTTON,
             BUTTON,
@@ -186,7 +190,7 @@ impl Layout {
             TOP_BAR,
         );
 
-        let editor = Rect::new(main_x, TOP_BAR_END, main_w, (body_h - TOP_BAR_END).max(0.0));
+        let editor = Rect::new(main_x, bar_end, main_w, (body_h - bar_end).max(0.0));
         let gutter = Rect::new(editor.x, editor.y, gutter_width, editor.h);
         let text = Rect::new(
             gutter.right(),

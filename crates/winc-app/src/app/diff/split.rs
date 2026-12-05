@@ -1,7 +1,7 @@
 //! 并排差异的文字区宽度与连接带拖动。
 
-use super::{App, DiffTarget, LEFT};
-use crate::app::{Drag, Hover};
+use super::{App, LEFT};
+use crate::app::Drag;
 
 /// 并排差异空间充足时每侧文字区的最小宽度（逻辑像素）。
 const DIFF_SPLIT_MIN: f32 = 120.0;
@@ -19,12 +19,6 @@ pub(super) fn left_width(free: f32, share: Option<f32>) -> f32 {
 }
 
 impl App {
-    /// 鼠标是否悬停在连接带上或正在拖动连接带：此时在连接带中间画出强调色竖线。
-    pub(crate) fn diff_split_active(&self) -> bool {
-        self.pointer.hover == Hover::Diff(DiffTarget::Split)
-            || matches!(self.pointer.drag, Drag::DiffSplit { .. })
-    }
-
     /// 在连接带上按下鼠标：双击恢复平分，否则记下按下时的横坐标和左侧文字区宽度，开始拖动。
     pub(in crate::app) fn press_diff_split(&mut self, x: f32, y: f32) {
         if self.click_count(x, y) == 2 {

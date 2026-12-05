@@ -64,7 +64,8 @@ fn draw_tab_drop(app: &App, frame: &mut Frame<'_>) {
         Some((GroupDrop::Into { at: Some(_), .. }, line)) => frame.rect(line, p.accent),
         Some((_, area)) => {
             let area = area.inset(6.0, 6.0);
-            frame.rect_clipped(area, RADIUS_ISLAND - 4.0, p.drop_target, area);
+            let radius = (crate::theme::island_radius(app.display_mode()) - 4.0).max(0.0);
+            frame.rect_clipped(area, radius, p.drop_target, area);
         }
         None => {}
     }
@@ -75,7 +76,8 @@ fn draw_tab_drop(app: &App, frame: &mut Frame<'_>) {
             }
             _ => {
                 let area = area.inset(6.0, 6.0);
-                frame.rect_clipped(area, RADIUS_ISLAND - 4.0, p.drop_target, area);
+                let radius = (crate::theme::island_radius(app.display_mode()) - 4.0).max(0.0);
+                frame.rect_clipped(area, radius, p.drop_target, area);
             }
         }
     }
@@ -1019,7 +1021,8 @@ fn draw_terminal_tab(
     let p = &*app.palette;
     let tab = &app.terminal.tabs[i];
     if let Some((_, field)) = rename.filter(|(id, _)| *id == tab.id) {
-        workspace::top_bar::draw_tab_fill(frame, p, rect, true, false, clip);
+        let radius = crate::theme::tab_radius(app.display_mode());
+        workspace::top_bar::draw_tab_fill(frame, p, rect, true, false, clip, radius);
         let focused = app.focus == Focus::TerminalRename;
         let field_rect = rect.inset(3.0, 3.0);
         let area = field_rect.inset(6.0, 0.0);
@@ -1044,9 +1047,10 @@ fn draw_terminal_tab(
     };
     // 不在用的一栏正在看的标签：底色一半深、字色淡一些，与编辑区不在前台的窗格相同，看得出
     // 正在用的是哪一栏。
+    let radius = crate::theme::tab_radius(app.display_mode());
     if active && app.terminal.borrowed() {
         let fill = p.tab_fill.alpha(p.tab_fill.a * 0.5);
-        frame.rect_clipped(rect, RADIUS_TAB, fill, clip);
+        frame.rect_clipped(rect, radius, fill, clip);
         let color = if tab.ended.is_some() {
             p.text_dim
         } else {
@@ -1097,7 +1101,8 @@ fn draw_tab(
     (active, hovered): (bool, bool),
     color: Color,
 ) {
-    workspace::top_bar::draw_tab_fill(frame, &app.palette, rect, active, hovered, clip);
+    let radius = crate::theme::tab_radius(app.display_mode());
+    workspace::top_bar::draw_tab_fill(frame, &app.palette, rect, active, hovered, clip, radius);
     draw_tab_label(app, frame, rect, clip, label, color);
 }
 

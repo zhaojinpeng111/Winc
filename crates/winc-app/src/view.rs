@@ -118,7 +118,8 @@ fn draw_tab_drop(app: &App, frame: &mut Frame<'_>) {
             frame.rect(area, app.palette.accent);
         } else {
             let area = area.inset(6.0, 6.0);
-            frame.rect_clipped(area, RADIUS_ISLAND - 4.0, app.palette.drop_target, area);
+            let radius = (crate::theme::island_radius(app.display_mode()) - 4.0).max(0.0);
+            frame.rect_clipped(area, radius, app.palette.drop_target, area);
         }
         return;
     }
@@ -128,7 +129,8 @@ fn draw_tab_drop(app: &App, frame: &mut Frame<'_>) {
         }
         Some((_, area)) => {
             let area = area.inset(6.0, 6.0);
-            frame.rect_clipped(area, RADIUS_ISLAND - 4.0, app.palette.drop_target, area);
+            let radius = (crate::theme::island_radius(app.display_mode()) - 4.0).max(0.0);
+            frame.rect_clipped(area, radius, app.palette.drop_target, area);
         }
         None => {}
     }
@@ -399,7 +401,8 @@ fn draw_file_drop(app: &App, frame: &mut Frame<'_>) {
         Some(DropZone::Tree(_)) | None => return,
     };
     let area = area.inset(6.0, 6.0);
-    frame.rect_clipped(area, RADIUS_ISLAND - 4.0, app.palette.drop_target, area);
+    let radius = (crate::theme::island_radius(app.display_mode()) - 4.0).max(0.0);
+    frame.rect_clipped(area, radius, app.palette.drop_target, area);
 }
 
 /// 绘制拖动文件树条目时跟随鼠标的小卡片，位于鼠标右下方，内容为被拖动条目的图标和名称。
@@ -631,7 +634,8 @@ fn draw_search_field(
 /// 侧栏中空列表说明的居中范围（逻辑像素）：顶栏以下的整个侧栏。
 fn sidebar_span(app: &App) -> Rect {
     let s = app.layout.sidebar;
-    Rect::new(s.x, TOP_BAR_END, s.w, (s.bottom() - TOP_BAR_END).max(0.0))
+    let top = crate::theme::top_bar_end(app.display_mode());
+    Rect::new(s.x, top, s.w, (s.bottom() - top).max(0.0))
 }
 
 /// 空状态说明和下面按钮之间的距离（逻辑像素）：比说明的两行之间宽，看得出按钮不是说明的一部分。

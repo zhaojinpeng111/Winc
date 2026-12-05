@@ -534,6 +534,7 @@ fn round_trips_through_json() {
         ui_background_image: Some("/图片/壁纸.jpg".to_string()),
         ui_background_opacity: Some(20.0),
         ui_background_fit: Some(BackgroundFit::Tile),
+        ui_display_mode: Some(DisplayMode::Compact),
         tab_width: Some(8),
         auto_save: Some(AutoSave::AfterDelay),
         hot_exit: Some(false),
@@ -1233,6 +1234,33 @@ fn rulers_keep_valid_columns_in_order() {
     let (config, problems) = Config::parse(r#"{"editor": {"rulers": 80}}"#);
     assert!(config.editor_rulers.is_empty());
     assert_eq!(problems.len(), 1, "{problems:?}");
+}
+
+#[test]
+fn display_mode_defaults_to_standard_and_round_trips() {
+    let (unset, problems) = Config::parse("{}");
+    assert!(problems.is_empty());
+    assert_eq!(unset.ui_display_mode, None);
+    assert_eq!(unset.ui_display_mode.unwrap_or_default(), DisplayMode::Standard);
+    assert!(!unset.to_json().contains("displayMode"));
+
+    for (value, mode) in ["standard", "compact"]
+        .iter()
+        .zip(DisplayMode::ALL)
+    {
+        let json = format!(r#"{{"ui":{{"displayMode":"{value}"}}}}"#);
+        let (config, problems) = Config::parse(&json);
+        assert!(problems.is_empty());
+        assert_eq!(config.ui_display_mode, Some(mode));
+        let saved = config.to_json();
+        assert!(saved.contains(&format!(r#""displayMode": "{value}""#)));
+        assert_eq!(Config::parse(&saved), (config, Vec::new()));
+    }
+
+    let (invalid, problems) = Config::parse(r#"{"ui":{"displayMode":"dense"}}"#);
+    assert_eq!(invalid.ui_display_mode, None);
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].contains("ui.displayMode"));
 }
 
 #[test]

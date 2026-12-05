@@ -331,7 +331,8 @@ fn draw_tabs(app: &mut App, frame: &mut Frame<'_>) {
         frame.with_opacity(opacity, |frame| {
             if ghost.active {
                 let full = Rect::new(tab.x, tab.y, ghost.width, tab.h);
-                draw_tab_fill(frame, p, full, true, false, clip);
+                let radius = crate::theme::tab_radius(app.display_mode());
+                draw_tab_fill(frame, p, full, true, false, clip, radius);
             }
             let icon = (tab.x + 10.0, icon_center_y(app, tab, app.fonts.ui));
             let text_x = if ghost.log {
@@ -588,10 +589,11 @@ fn draw_tab(
     let behind = active && app.panes.drawing_background;
 
     // 当前的是一块带细边的底（颜色由主题定：带一点强调色，其余是凸起的一块灰），悬停只铺浅色。
+    let radius = crate::theme::tab_radius(app.display_mode());
     if marked || behind {
-        frame.rect_clipped(tab, RADIUS_TAB, p.tab_fill.alpha(p.tab_fill.a * 0.5), view);
+        frame.rect_clipped(tab, radius, p.tab_fill.alpha(p.tab_fill.a * 0.5), view);
     } else {
-        draw_tab_fill(frame, p, tab, active, hovered, view);
+        draw_tab_fill(frame, p, tab, active, hovered, view, radius);
     }
 
     // 图标按 `tab_icon_name` 取；日志标签绘制 Git 的图标。
@@ -681,11 +683,12 @@ pub(in crate::view) fn draw_tab_fill(
     active: bool,
     hovered: bool,
     clip: Rect,
+    radius: f32,
 ) {
     if active {
-        frame.rect_clipped(tab, RADIUS_TAB, p.tab_fill, clip);
+        frame.rect_clipped(tab, radius, p.tab_fill, clip);
     } else if hovered {
-        frame.rect_clipped(tab, RADIUS_TAB, p.hover, clip);
+        frame.rect_clipped(tab, radius, p.hover, clip);
     }
 }
 

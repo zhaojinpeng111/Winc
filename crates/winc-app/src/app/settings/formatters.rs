@@ -556,6 +556,7 @@ impl App {
             | Setting::Zoom
             | Setting::BackgroundImage
             | Setting::BackgroundFit
+            | Setting::DisplayMode
             | Setting::TextWidth
             | Setting::SplitPreviewPosition
             | Setting::OutlinePosition
@@ -591,6 +592,7 @@ impl App {
                     Setting::Zoom => MenuTarget::Zoom,
                     Setting::BackgroundImage => MenuTarget::BackgroundImage,
                     Setting::BackgroundFit => MenuTarget::BackgroundFit,
+                    Setting::DisplayMode => MenuTarget::DisplayMode,
                     Setting::TextWidth => MenuTarget::TextWidth,
                     Setting::SplitPreviewPosition => MenuTarget::SplitPreviewPosition,
                     Setting::OutlinePosition => MenuTarget::OutlinePosition,

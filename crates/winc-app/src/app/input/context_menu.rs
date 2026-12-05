@@ -367,6 +367,9 @@ pub enum MenuCommand {
     /// 设置中「背景显示方式」菜单的一项，参数为
     /// [`BackgroundFit::ALL`](winc_config::BackgroundFit::ALL) 中的序号（从 0 起）。
     BackgroundFit(usize),
+    /// 设置中「显示模式」菜单的一项，参数为
+    /// [`DisplayMode::ALL`](winc_config::DisplayMode::ALL) 中的序号（从 0 起）。
+    DisplayMode(usize),
     /// [`TextWidth::ALL`](winc_config::TextWidth::ALL) 中的序号（从 0 起）。
     TextWidth(usize),
     /// 分栏时预览所在的位置。
@@ -1035,6 +1038,9 @@ impl MenuCommand {
             MenuCommand::BackgroundFit(i) => winc_config::BackgroundFit::ALL
                 .get(i)
                 .map_or("", |&choice| crate::layout::background_fit_label(choice)),
+            MenuCommand::DisplayMode(i) => winc_config::DisplayMode::ALL
+                .get(i)
+                .map_or("", |&choice| crate::layout::display_mode_label(choice)),
             MenuCommand::OpenFolder => t!("cmd-open-folder"),
             MenuCommand::OpenWslFolder(i) => crate::system::wsl_distributions()
                 .get(i)
@@ -1302,6 +1308,8 @@ pub enum MenuTarget {
     BackgroundImage,
     /// 设置的外观页中的「背景显示方式」。
     BackgroundFit,
+    /// 设置的外观页中的「显示模式」。
+    DisplayMode,
     /// 设置中「Markdown 预览正文宽度」的选项菜单。
     TextWidth,
     /// 选择分栏时预览所在的一侧。

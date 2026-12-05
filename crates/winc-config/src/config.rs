@@ -63,6 +63,8 @@ pub struct Config {
     pub ui_background_opacity: Option<f32>,
     /// 背景图片的显示方式，默认为填充。
     pub ui_background_fit: Option<BackgroundFit>,
+    /// 界面显示模式：标准（外沿留白与分区间距）或紧凑（贴边、细间隔、直角），默认为标准。
+    pub ui_display_mode: Option<DisplayMode>,
     /// 是否用系统的标题栏（配置中的 `"titleBarStyle": "native"`）。
     ///
     /// 写成 `"custom"` 或没写时，窗口按钮在 winc 的顶栏中绘制。只影响 macOS 以外的平台。
@@ -892,6 +894,21 @@ impl BackgroundFit {
         BackgroundFit::Stretch,
         BackgroundFit::Tile,
     ];
+}
+
+/// 界面显示模式：外沿留白、分区间距与岛/标签圆角。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DisplayMode {
+    /// 外沿留白与分区间距，岛卡片与标签带圆角。
+    #[default]
+    Standard,
+    /// 外沿贴齐窗口，分区间细线，岛卡片与标签直角。
+    Compact,
+}
+
+impl DisplayMode {
+    /// 全部选项，顺序与设置中菜单的顺序一致。
+    pub const ALL: [Self; 2] = [Self::Standard, Self::Compact];
 }
 
 /// 配色方案的选择。

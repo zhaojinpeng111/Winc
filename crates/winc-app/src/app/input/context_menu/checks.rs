@@ -270,6 +270,9 @@ impl App {
                 winc_config::BackgroundFit::ALL.get(i)
                     == Some(&self.config.ui_background_fit.unwrap_or_default())
             }
+            MenuCommand::DisplayMode(i) => {
+                winc_config::DisplayMode::ALL.get(i) == Some(&self.display_mode())
+            }
             MenuCommand::RightClick(i) => {
                 winc_config::TerminalRightClick::ALL.get(i)
                     == Some(&self.config.terminal_right_click.unwrap_or_default())

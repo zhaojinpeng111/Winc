@@ -205,10 +205,10 @@ impl ApplicationHandler<UserEvent> for App {
             let proxy = self.link.proxy.clone();
             self.link.traffic_lights = crate::macos::TrafficLights::new(
                 &window,
-                // 这三个按钮在卡片顶部的顶栏里垂直居中：顶栏上方有 `ISLAND_MARGIN` 的留白，
+                // 这三个按钮在卡片顶部的顶栏里垂直居中：顶栏上方有显示模式对应的留白，
                 // 按钮按高度为留白两倍加顶栏高度的区域居中。
-                f64::from(2.0 * crate::theme::ISLAND_MARGIN + crate::theme::TOP_BAR),
-                f64::from(crate::theme::TRAFFIC_LIGHT_LEFT),
+                f64::from(crate::theme::top_bar_end(self.display_mode()) + crate::theme::island_margin(self.display_mode())),
+                f64::from(crate::theme::traffic_light_left(self.display_mode())),
                 move || {
                     if let Some(proxy) = &proxy {
                         let _ = proxy.send_event(UserEvent::TrafficLightsMoved);

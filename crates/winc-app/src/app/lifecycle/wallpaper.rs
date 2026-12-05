@@ -308,6 +308,21 @@ impl App {
         self.request_redraw();
     }
 
+    /// 当前界面显示模式；未配置时为标准。
+    pub(crate) fn display_mode(&self) -> winc_config::DisplayMode {
+        self.config.ui_display_mode.unwrap_or_default()
+    }
+
+    /// 设置界面显示模式，写回配置并重新布局。
+    pub(in crate::app) fn set_display_mode(&mut self, mode: winc_config::DisplayMode) {
+        self.config.ui_display_mode = Some(mode);
+        self.save_config();
+        self.relayout();
+        self.place_traffic_lights();
+        self.sync_window_corners();
+        self.request_redraw();
+    }
+
     /// 测试中等后台生成完背景图。
     #[cfg(test)]
     pub(crate) fn wait_for_wallpaper(&mut self) {

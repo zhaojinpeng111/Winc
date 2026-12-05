@@ -395,10 +395,14 @@ impl App {
 
         // 隐藏状态栏时留下和窗口其他三边一样的边距，卡片不贴着窗口底边。
         // Vim 模式的命令行占状态栏所在的一行：状态栏隐藏时临时显示。
+        let mode = self.display_mode();
+        let margin = crate::theme::island_margin(mode);
+        let gap = crate::theme::island_gap(mode);
+        let bar_end = crate::theme::top_bar_end(mode);
         let status_height = if self.status_bar_shown() || self.vim_prompt_open() {
             STATUS_HEIGHT
         } else {
-            ISLAND_MARGIN
+            margin
         };
         let rows = match (
             self.bars.find.open && self.editor.active.is_some(),
@@ -412,7 +416,7 @@ impl App {
         // `PICKER_MAX_ROWS` 行，且不能延伸到状态栏。
         let picker_rows = if self.overlays.picker.open {
             let room =
-                (h - status_height - TOP_BAR_END - BAR_HEIGHT - 2.0 * PICKER_PAD - 16.0).max(0.0);
+                (h - status_height - bar_end - BAR_HEIGHT - 2.0 * PICKER_PAD - 16.0).max(0.0);
             let most = ((room / PICKER_ROW).floor() as usize).clamp(1, PICKER_MAX_ROWS);
             self.overlays.picker.hits.len().clamp(1, most)
         } else {
@@ -428,6 +432,8 @@ impl App {
             picker_rows,
             self.gutter_width(),
             status_height,
+            margin,
+            gap,
         );
         // 缩略图的行高取整到物理像素，行与行之间不出现半个像素的接缝；至少两个物理像素，微缩
         // 字形才有笔画可见。
@@ -688,10 +694,11 @@ impl App {
             );
         }
         let outline = self.outline_column_room();
+        let island = crate::theme::island_gap(self.display_mode());
         let l = &mut self.layout;
-        let gap = if shown < 1.0 { 0.0 } else { ISLAND_GAP };
+        let gap = if shown < 1.0 { 0.0 } else { island };
         let (card, divider) = if right {
-            let room = l.editor.w - terminal::EDITOR_MIN_WIDTH - ISLAND_GAP;
+            let room = l.editor.w - terminal::EDITOR_MIN_WIDTH - island;
             if room < terminal::MIN_WIDTH {
                 return (Rect::default(), Rect::default());
             }
@@ -702,7 +709,7 @@ impl App {
             // 编辑区右侧的大纲紧贴编辑区、排在面板里侧：面板先让出它的宽度，至少保留最小宽度。
             let most = (room - outline).max(terminal::MIN_WIDTH);
             let w = w.clamp(terminal::MIN_WIDTH, most);
-            let shrink = ((w + ISLAND_GAP) * shown).round();
+            let shrink = ((w + island) * shown).round();
             for rect in [&mut l.top_bar, &mut l.tabs, &mut l.editor, &mut l.text] {
                 rect.w = (rect.w - shrink).max(0.0);
             }
@@ -711,11 +718,11 @@ impl App {
             let top = l.top_bar.y;
             let h = l.editor.bottom() - top;
             (
-                Rect::new(l.editor.right() + ISLAND_GAP, top, w, h),
+                Rect::new(l.editor.right() + island, top, w, h),
                 Rect::new(l.editor.right(), top, gap, h),
             )
         } else {
-            let room = l.editor.h - terminal::EDITOR_MIN - ISLAND_GAP;
+            let room = l.editor.h - terminal::EDITOR_MIN - island;
             if room < terminal::MIN_HEIGHT {
                 return (Rect::default(), Rect::default());
             }
@@ -724,12 +731,12 @@ impl App {
                 _ => terminal::DEFAULT_HEIGHT,
             };
             let h = h.clamp(terminal::MIN_HEIGHT, room);
-            let shrink = ((h + ISLAND_GAP) * shown).round();
+            let shrink = ((h + island) * shown).round();
             for rect in [&mut l.editor, &mut l.gutter, &mut l.text] {
                 rect.h = (rect.h - shrink).max(0.0);
             }
             (
-                Rect::new(l.editor.x, l.editor.bottom() + ISLAND_GAP, l.editor.w, h),
+                Rect::new(l.editor.x, l.editor.bottom() + island, l.editor.w, h),
                 Rect::new(l.editor.x, l.editor.bottom(), l.editor.w, gap),
             )
         };
@@ -755,13 +762,14 @@ impl App {
     /// 打开、收起的动画里面板整个从窗口边上滑进滑出（下面的滑到状态栏后面，右边的滑出窗口），
     /// 这时编辑区仍然显示在它后面。
     fn place_full_terminal(&mut self, column: Rect, shown: f32, right: bool) -> Rect {
+        let island = crate::theme::island_gap(self.display_mode());
         let l = &mut self.layout;
         let slide = 1.0 - shown;
         let card = if right {
-            let dx = ((column.w + ISLAND_GAP) * slide).round();
+            let dx = ((column.w + island) * slide).round();
             Rect::new(column.x + dx, column.y, column.w, column.h)
         } else {
-            let dy = ((column.h + ISLAND_GAP) * slide).round();
+            let dy = ((column.h + island) * slide).round();
             Rect::new(column.x, column.y + dy, column.w, column.h)
         };
         if shown < 1.0 {

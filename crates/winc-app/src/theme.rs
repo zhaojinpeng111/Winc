@@ -21,7 +21,7 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use cpui_render::{Color, FontKind};
-use winc_config::BADGE_COLORS;
+use winc_config::{BADGE_COLORS, DisplayMode};
 use winc_core::text;
 use winc_syntax::TokenKind;
 
@@ -688,11 +688,15 @@ impl Default for ViewFonts {
 // 区域尺寸（逻辑像素）：按三档字号下的界面比例调参得出。
 /// 顶栏高度：红绿灯、侧栏开关和标签都在这一行，位于两张卡片的顶部。
 pub const TOP_BAR: f32 = 40.0;
-/// 窗口边缘到侧栏、编辑区两张卡片的留白；卡片底边贴着状态栏，下方不留。
+/// 标准模式下窗口边缘到侧栏、编辑区两张卡片的留白；卡片底边贴着状态栏，下方不留。
 pub const ISLAND_MARGIN: f32 = 6.0;
-/// 侧栏卡片与编辑区卡片之间的间距，拖动调整侧栏宽度的分隔条就在这里。
+/// 标准模式下侧栏卡片与编辑区卡片之间的间距，拖动调整侧栏宽度的分隔条就在这里。
 pub const ISLAND_GAP: f32 = 6.0;
-/// 顶栏下边缘的纵坐标：卡片上方的留白加顶栏高度。
+/// 紧凑模式下窗口边缘到卡片的留白：贴齐窗口边缘。
+pub const COMPACT_ISLAND_MARGIN: f32 = 0.0;
+/// 紧凑模式下分区间距：透出窗口底色的 1 像素细线。
+pub const COMPACT_ISLAND_GAP: f32 = 1.0;
+/// 顶栏下边缘的纵坐标（标准模式）：卡片上方的留白加顶栏高度。
 pub const TOP_BAR_END: f32 = ISLAND_MARGIN + TOP_BAR;
 /// 状态栏高度。
 pub const STATUS_HEIGHT: f32 = 26.0;
@@ -761,7 +765,7 @@ pub const RADIUS_POPUP: f32 = RADIUS_ROW + 2.0;
 pub const RADIUS_BAR: f32 = 10.0;
 /// 设置等较大的浮动卡片的圆角半径（逻辑像素）。
 pub const RADIUS_CARD: f32 = 12.0;
-/// 侧栏、编辑区两张卡片的圆角半径。
+/// 标准模式下侧栏、编辑区两张卡片的圆角半径；紧凑模式为 0。
 pub const RADIUS_ISLAND: f32 = 10.0;
 /// 文本选区的圆角半径。
 pub const RADIUS_SELECTION: f32 = 4.0;
@@ -941,6 +945,49 @@ pub const TRAFFIC_LIGHTS_END: f32 = if cfg!(target_os = "macos") {
 /// 与顶栏上并排的两个图标之间的距离相同：14 宽的图标在 `BUTTON` 宽的按钮里两侧各留 7，
 /// 加上按钮间的 `BUTTON_GAP`，共 16。
 pub const LIGHTS_GAP: f32 = (BUTTON - 14.0) + BUTTON_GAP;
+
+/// 按显示模式返回窗口边缘到卡片的留白。
+pub fn island_margin(mode: DisplayMode) -> f32 {
+    match mode {
+        DisplayMode::Standard => ISLAND_MARGIN,
+        DisplayMode::Compact => COMPACT_ISLAND_MARGIN,
+    }
+}
+
+/// 按显示模式返回分区间距。
+pub fn island_gap(mode: DisplayMode) -> f32 {
+    match mode {
+        DisplayMode::Standard => ISLAND_GAP,
+        DisplayMode::Compact => COMPACT_ISLAND_GAP,
+    }
+}
+
+/// 按显示模式返回岛卡片圆角半径。
+pub fn island_radius(mode: DisplayMode) -> f32 {
+    match mode {
+        DisplayMode::Standard => RADIUS_ISLAND,
+        DisplayMode::Compact => 0.0,
+    }
+}
+
+/// 按显示模式返回标签圆角半径。
+pub fn tab_radius(mode: DisplayMode) -> f32 {
+    match mode {
+        DisplayMode::Standard => RADIUS_TAB,
+        DisplayMode::Compact => 0.0,
+    }
+}
+
+/// 按显示模式返回顶栏下边缘的纵坐标。
+pub fn top_bar_end(mode: DisplayMode) -> f32 {
+    island_margin(mode) + TOP_BAR
+}
+
+/// 按显示模式返回红绿灯左端距窗口左边缘的距离。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn traffic_light_left(mode: DisplayMode) -> f32 {
+    island_margin(mode) + 14.0
+}
 
 #[cfg(test)]
 mod tests;

@@ -163,6 +163,8 @@ pub enum Setting {
     BackgroundImage,
     /// 背景图片的显示方式（`ui.backgroundFit`）。
     BackgroundFit,
+    /// 界面显示模式（`ui.displayMode`）：标准或紧凑。
+    DisplayMode,
     /// 背景图片的不透明度（`ui.backgroundOpacity`）。
     BackgroundOpacity,
     /// 文件树把连续的单子目录合并显示为一行。
@@ -490,6 +492,7 @@ impl Setting {
             S::SystemTitleBar => "ui.titleBarStyle",
             S::BackgroundImage => "ui.backgroundImage",
             S::BackgroundFit => "ui.backgroundFit",
+            S::DisplayMode => "ui.displayMode",
             S::BackgroundOpacity => "ui.backgroundOpacity",
             S::CompactFolders => "tree.compactFolders",
             S::TreeSortOrder => "tree.sortOrder",
@@ -650,6 +653,7 @@ impl Setting {
             Setting::SmoothScrolling => t!("settings-smooth-scrolling"),
             Setting::BackgroundImage => t!("settings-background-image"),
             Setting::BackgroundFit => t!("settings-background-fit"),
+            Setting::DisplayMode => t!("settings-display-mode"),
             Setting::BackgroundOpacity => t!("settings-background-opacity"),
             Setting::Outline => t!("settings-outline"),
             Setting::OutlinePosition => t!("settings-outline-position"),
@@ -833,6 +837,7 @@ impl Setting {
             Setting::SmoothScrolling => Some(t!("settings-smooth-scrolling-desc")),
             Setting::BackgroundImage => Some(t!("settings-background-image-desc")),
             Setting::BackgroundFit => Some(t!("settings-background-fit-desc")),
+            Setting::DisplayMode => Some(t!("settings-display-mode-desc")),
             Setting::BackgroundOpacity => Some(t!("settings-background-opacity-desc")),
             Setting::RemoteImages => Some(t!("settings-remote-images-desc")),
             Setting::CursorStyle => Some(t!("settings-cursor-style-desc")),

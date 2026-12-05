@@ -300,9 +300,10 @@ impl App {
     /// 右侧的终端面板为大纲让出的宽度（含间距）：大纲在编辑区右侧时紧贴编辑区，终端面板排在
     /// 它外侧，排版时先留出这一段。
     pub(in crate::app) fn outline_column_room(&self) -> f32 {
+        let gap = crate::theme::island_gap(self.display_mode());
         match self.outline_column_widths() {
             (w, _) if w <= 0.0 => 0.0,
-            (w, full) => w + ISLAND_GAP * (w / full).min(1.0),
+            (w, full) => w + gap * (w / full).min(1.0),
         }
     }
 
@@ -314,8 +315,9 @@ impl App {
     /// 整栏让回编辑区。
     pub(in crate::app) fn place_outline_column(&mut self) {
         let (want, full) = self.outline_column_widths();
+        let gap = crate::theme::island_gap(self.display_mode());
         let l = &mut self.layout;
-        let room = l.editor.w - crate::app::terminal::EDITOR_MIN_WIDTH - ISLAND_GAP;
+        let room = l.editor.w - crate::app::terminal::EDITOR_MIN_WIDTH - gap;
         if want <= 0.0 || room < OUTLINE_MIN_WIDTH {
             return;
         }
@@ -325,7 +327,7 @@ impl App {
             return;
         }
         // 间距随宽度一起展开，收起途中编辑区的右边不跳动。
-        let shrink = w + (ISLAND_GAP * (w / full).min(1.0)).round();
+        let shrink = w + (gap * (w / full).min(1.0)).round();
         for rect in [&mut l.top_bar, &mut l.tabs, &mut l.editor, &mut l.text] {
             rect.w = (rect.w - shrink).max(0.0);
         }
@@ -384,7 +386,8 @@ impl App {
             return Rect::default();
         }
         if self.outline_on_right() {
-            return Rect::new(o.x - ISLAND_GAP, o.y, ISLAND_GAP, o.h);
+            let gap = crate::theme::island_gap(self.display_mode());
+            return Rect::new(o.x - gap, o.y, gap, o.h);
         }
         Rect::new(o.x, o.y - 3.0, o.w, 6.0)
     }

@@ -54,6 +54,7 @@ config-vim-handle-keys-invalid = { $name } should be an object whose values are 
 config-vim-leader-invalid = { $name } should be the notation of one key; ignored
 config-vim-keys-invalid = { $name } should be an array of mappings, each with mode (normal, visual, insert, or operator), keys, and to; ignored
 config-background-fit-invalid = { $name } must be fill, fit, stretch, or tile; ignored
+config-display-mode-invalid = { $name } must be standard or compact; ignored
 config-text-width-invalid = { $name } must be standard, wide, or full; ignored
 config-split-preview-position-invalid = { $name } must be right, left, bottom or top and was ignored
 config-outline-position-invalid = { $name } must be sidebar or right and was ignored

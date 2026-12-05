@@ -467,6 +467,13 @@ impl App {
                     self.set_background_fit(fit);
                 }
             }
+            MenuTarget::DisplayMode => {
+                if let MenuCommand::DisplayMode(i) = command
+                    && let Some(&mode) = winc_config::DisplayMode::ALL.get(i)
+                {
+                    self.set_display_mode(mode);
+                }
+            }
             MenuTarget::BackgroundImage => match command {
                 MenuCommand::BackgroundChoose => self.pick(Pick::BackgroundImage),
                 MenuCommand::BackgroundNone => self.set_background_image(None),
