@@ -2,9 +2,10 @@
 //! 中间连接对应改动的带子，以及滚动条上每处改动的位置。
 //!
 //! 两侧分别绘制各自的行，行号靠近中间的带子。每段改动按类型使用主题中的柔和色（新增为绿、删除为灰、
-//! 修改为蓝），两侧底色与带子同色；一侧没有行时，在该侧的插入位置绘制一道线；改动的字符再加深
-//! 一层。并排时「»」和改动勾选框位于带子上，「»」用左侧的一段替换右侧；行勾选框位于行号栏靠近
-//! 文字的一侧。折叠的一段同样用带子连接。
+//! 修改为蓝），两侧底色与带子同色；并排时改动块整块铺底，连接带用抗锯齿多边形填充，上下边线用
+//! `stroke` 抗锯齿从两侧 pane 贯通到连接带。一侧没有行时，在该侧的插入位置绘制一道线；改动的字符
+//! 再加深一层。并排时「»」和改动勾选框位于带子上，「»」用左侧的一段替换右侧；行勾选框位于行号栏
+//! 靠近文字的一侧。折叠的一段同样用带子连接。
 
 mod blame;
 mod code_fold;
@@ -105,7 +106,15 @@ fn draw_fade(
             frame.rect_clipped(line, 0.0, shade.edge, parts.body);
         }
     }
-    draw_ribbon(frame, parts.ribbon, spans[0], spans[1], shade, parts.body);
+    draw_hunk_bridge(
+        frame,
+        &parts.panes,
+        parts.ribbon,
+        spans[0],
+        spans[1],
+        shade,
+        parts.body,
+    );
 }
 
 /// 标出跳转到的改动：在该侧边缘绘制强调色竖线，该侧没有行时在插入位置绘制横线；刚跳转时
@@ -807,6 +816,66 @@ fn draw_body(
     let ends = [LEFT, RIGHT].map(|side| row_y(side, view.rows[side].len()));
     draw_pane_rules(app, frame, view, parts, ends);
 
+    let hunks = if view.one_side_empty() {
+        &[][..]
+    } else {
+        &view.hunks[..]
+    };
+    // 各段在两侧的上下沿；文字绘制前算好，供整块底色与贯通描边共用。
+    let hunk_spans: Vec<((f32, f32), (f32, f32))> = (0..hunks.len())
+        .map(|h| {
+            let (l, r) = (&view.hunk_rows[LEFT][h], &view.hunk_rows[RIGHT][h]);
+            match hunk_y(view, h).filter(|_| aligned && !unified) {
+                Some(top) => (
+                    (top, top + l.len() as f32 * lh),
+                    (top, top + r.len() as f32 * lh),
+                ),
+                None => (
+                    (row_y(LEFT, l.start), row_y(LEFT, l.end)),
+                    (row_y(RIGHT, r.start), row_y(RIGHT, r.end)),
+                ),
+            }
+        })
+        .collect();
+    // 并排时在绘制文字前整块铺改动底色，避免逐行矩形在行号栏留下水平缝隙。
+    if !unified {
+        for (h, hunk) in hunks.iter().enumerate() {
+            let ((l0, l1), (r0, r1)) = hunk_spans[h];
+            if l1.max(r1) < body.y || l0.min(r0) > body.bottom() {
+                continue;
+            }
+            fill_hunk_panes(
+                frame,
+                &parts.panes,
+                (l0, l1),
+                (r0, r1),
+                hunk_shade(p, hunk),
+                body,
+            );
+        }
+        let fill = p.hover.alpha(p.hover.a * 0.6);
+        let fold_shade = DiffShade {
+            line: fill,
+            word: fill,
+            edge: fill,
+            mark: fill,
+        };
+        for &(left, right) in &view.fold_rows {
+            let (l0, r0) = (row_y(LEFT, left), row_y(RIGHT, right));
+            if (l0 + lh).max(r0 + lh) < body.y || l0.min(r0) > body.bottom() {
+                continue;
+            }
+            fill_hunk_panes(
+                frame,
+                &parts.panes,
+                (l0, l0 + lh),
+                (r0, r0 + lh),
+                fold_shade,
+                body,
+            );
+        }
+    }
+
     // 同一行的各段共用字符、分段和着色，切换到另一行时才重新读取。
     let mut loaded = None;
     let mut breaks = Breaks::default();
@@ -823,15 +892,17 @@ fn draw_body(
         let baseline = baseline_in(band, ascent, descent);
         let (line, hunk, part) = match view.rows[side][row] {
             SideRow::Fold { gap, ref lines } => {
-                // 折叠的一段：绘制一条淡色底（不绘制上下边线，边线在中间一栏处会断开），行号栏中
-                // 一对朝外的小箭头表示可以展开；悬停时底色加深。
+                // 折叠的一段：并排时底色已整块铺过；单栏仍在此绘制。行号栏中一对朝外的小箭头
+                // 表示可以展开；悬停时底色加深。
                 let hovered = app.pointer.hover == Hover::Diff(DiffTarget::Fold(gap));
-                let fill = if hovered {
-                    p.hover
-                } else {
-                    p.hover.alpha(p.hover.a * 0.6)
-                };
-                frame.rect_clipped(band, 0.0, fill, body);
+                if unified || hovered {
+                    let fill = if hovered {
+                        p.hover
+                    } else {
+                        p.hover.alpha(p.hover.a * 0.6)
+                    };
+                    frame.rect_clipped(band, 0.0, fill, body);
+                }
                 let icon = (pane.number_end - app.metrics.cell / 2.0, y + lh / 2.0);
                 let color = if hovered { p.text_muted } else { p.text_dim };
                 icons::up_down(frame, icon, color, pane.gutter);
@@ -871,12 +942,15 @@ fn draw_body(
                 if (if side == LEFT { &set.old } else { &set.new }).contains(&(line - start)))
         });
         if let Some(shade) = shade {
-            let fill = if line_skipped {
-                shade.line.alpha(shade.line.a * SKIPPED_LINE_ALPHA)
-            } else {
-                shade.line
-            };
-            frame.rect_clipped(band, 0.0, fill, body);
+            // 并排时改动底色已整块铺过；此处只画单栏，或叠一层变淡的不提交行。
+            if unified || line_skipped {
+                let fill = if line_skipped {
+                    shade.line.alpha(shade.line.a * SKIPPED_LINE_ALPHA)
+                } else {
+                    shade.line
+                };
+                frame.rect_clipped(band, 0.0, fill, body);
+            }
             // 单栏时行勾选框显示在加减号的位置。
             let line_check = hunk
                 .and_then(|h| inclusions.get(h))
@@ -1240,24 +1314,8 @@ fn draw_body(
         ui_text_small(frame, app, x, row, note, p.text_dim, text);
     }
 
-    // 带子：每段改动从左侧的改动行连接到右侧的改动行；一侧没有行时该侧绘制一道线。
+    // 带子：抗锯齿填充与贯通边线；一侧没有行时该侧另绘一道插入线。
     let ribbon = parts.ribbon;
-    // 并排时给行号栏的上下沿也画上与连接带相同的边线，使描边从左侧边线贯通到右侧边线。
-    let draw_gutter_edges =
-        |frame: &mut Frame<'_>, side: usize, (y0, y1): (f32, f32), edge: Color| {
-            let (x0, x1) = if side == LEFT {
-                (parts.panes[LEFT].text.right(), ribbon.x)
-            } else {
-                (ribbon.right(), parts.panes[RIGHT].text.x)
-            };
-            let w = (x1 - x0).max(0.0);
-            if w <= 0.0 || y1 <= y0 {
-                return;
-            }
-            for y in [y0, y1] {
-                frame.rect_clipped(Rect::new(x0, y - 0.5, w, 1.0), 0.0, edge, body);
-            }
-        };
     // 折叠的一段在两侧的位置不一定相同：用与折叠行相同的淡色底连接，表示两侧为同一段。
     if !unified {
         let fill = p.hover.alpha(p.hover.a * 0.6);
@@ -1272,29 +1330,19 @@ fn draw_body(
             if (l0 + lh).max(r0 + lh) < body.y || l0.min(r0) > body.bottom() {
                 continue;
             }
-            draw_ribbon(frame, ribbon, (l0, l0 + lh), (r0, r0 + lh), shade, body);
-            draw_gutter_edges(frame, LEFT, (l0, l0 + lh), shade.edge);
-            draw_gutter_edges(frame, RIGHT, (r0, r0 + lh), shade.edge);
+            draw_hunk_bridge(
+                frame,
+                &parts.panes,
+                ribbon,
+                (l0, l0 + lh),
+                (r0, r0 + lh),
+                shade,
+                body,
+            );
         }
     }
-    let hunks = if view.one_side_empty() {
-        &[][..]
-    } else {
-        &view.hunks[..]
-    };
     for (h, hunk) in hunks.iter().enumerate() {
-        let (l, r) = (&view.hunk_rows[LEFT][h], &view.hunk_rows[RIGHT][h]);
-        let ((l0, l1), (r0, r1)) = match hunk_y(view, h).filter(|_| aligned && !unified) {
-            // 两侧从同一个上沿排起，各占自己的行数。
-            Some(top) => (
-                (top, top + l.len() as f32 * lh),
-                (top, top + r.len() as f32 * lh),
-            ),
-            None => (
-                (row_y(LEFT, l.start), row_y(LEFT, l.end)),
-                (row_y(RIGHT, r.start), row_y(RIGHT, r.end)),
-            ),
-        };
+        let ((l0, l1), (r0, r1)) = hunk_spans[h];
         if l1.max(r1) < body.y || l0.min(r0) > body.bottom() {
             continue;
         }
@@ -1302,13 +1350,25 @@ fn draw_body(
         // 两侧按改动对齐时整段等高：带子是一块矩形，较短的一侧在下面留空处铺一层淡色。
         let end = l1.max(r1);
         if !unified && aligned {
-            draw_ribbon(frame, ribbon, (l0, end), (r0, end), shade, body);
-            draw_gutter_edges(frame, LEFT, (l0, end), shade.edge);
-            draw_gutter_edges(frame, RIGHT, (r0, end), shade.edge);
+            draw_hunk_bridge(
+                frame,
+                &parts.panes,
+                ribbon,
+                (l0, end),
+                (r0, end),
+                shade,
+                body,
+            );
         } else if !unified {
-            draw_ribbon(frame, ribbon, (l0, l1), (r0, r1), shade, body);
-            draw_gutter_edges(frame, LEFT, (l0, l1), shade.edge);
-            draw_gutter_edges(frame, RIGHT, (r0, r1), shade.edge);
+            draw_hunk_bridge(
+                frame,
+                &parts.panes,
+                ribbon,
+                (l0, l1),
+                (r0, r1),
+                shade,
+                body,
+            );
         }
         for (side, (y0, y1)) in [(LEFT, (l0, l1)), (RIGHT, (r0, r1))] {
             if !unified && aligned && y1 < end {
@@ -1380,10 +1440,9 @@ fn draw_body(
 }
 
 /// 在 `area` 内绘制一条带子：左端为 `left` 的上下沿，右端为 `right` 的上下沿，中间按 S 形曲线
-/// 过渡。
+/// 过渡。合并视图等只需要连接带本身时使用；并排差异见 [`draw_hunk_bridge`]。
 ///
-/// 逐列绘制：每列一段底色，上下沿各一段与前一列相连的边线。抗锯齿笔画按像素计算距离，
-/// 大块曲线每帧需要一到两毫秒；逐列矩形在滚动时每帧的绘制开销较小。
+/// 用抗锯齿多边形填充，避免逐列矩形在斜边上的锯齿。
 pub(in crate::view) fn draw_ribbon(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -1392,32 +1451,126 @@ pub(in crate::view) fn draw_ribbon(
     shade: DiffShade,
     clip: Rect,
 ) {
+    // 合并视图在不等高时再描上下沿，便于看出轮廓。
+    let curved = (left.0 - right.0).abs() > 0.5 || (left.1 - right.1).abs() > 0.5;
+    draw_bridge(frame, area, left, right, shade, clip, curved);
+}
+
+/// 并排时在两侧 `pane.rect` 上整块铺改动底色（含行号栏），避免逐行矩形留下水平缝隙。
+fn fill_hunk_panes(
+    frame: &mut Frame<'_>,
+    panes: &[DiffPane; 2],
+    left: (f32, f32),
+    right: (f32, f32),
+    shade: DiffShade,
+    clip: Rect,
+) {
+    for (pane, (y0, y1)) in [(&panes[LEFT], left), (&panes[RIGHT], right)] {
+        if y1 > y0 {
+            frame.rect_clipped(
+                Rect::new(pane.rect.x, y0, pane.rect.w, y1 - y0),
+                0.0,
+                shade.line,
+                clip,
+            );
+        }
+    }
+}
+
+/// 并排差异的中间连接带：抗锯齿填充，并用 `stroke` 画贯通两侧 `pane.rect` 的上下边线。
+fn draw_hunk_bridge(
+    frame: &mut Frame<'_>,
+    panes: &[DiffPane; 2],
+    ribbon: Rect,
+    left: (f32, f32),
+    right: (f32, f32),
+    shade: DiffShade,
+    clip: Rect,
+) {
+    draw_bridge(frame, ribbon, left, right, shade, clip, true);
+    // 平直段同样走抗锯齿笔画，与连接带曲线在 ribbon 左右缘相接。
+    let mut lines = Vec::with_capacity(4);
+    let left_pane = panes[LEFT].rect;
+    if left.1 > left.0 {
+        lines.push(Stroke::Line(left_pane.x, left.0, ribbon.x, left.0));
+        lines.push(Stroke::Line(left_pane.x, left.1, ribbon.x, left.1));
+    }
+    let right_pane = panes[RIGHT].rect;
+    if right.1 > right.0 {
+        lines.push(Stroke::Line(
+            ribbon.right(),
+            right.0,
+            right_pane.right(),
+            right.0,
+        ));
+        lines.push(Stroke::Line(
+            ribbon.right(),
+            right.1,
+            right_pane.right(),
+            right.1,
+        ));
+    }
+    if !lines.is_empty() {
+        frame.stroke(&lines, 1.0, shade.edge, clip);
+    }
+}
+
+/// 在 `area` 内按 smoothstep 连接 `left`/`right` 的上下沿，用多边形抗锯齿填充；`edges` 为真时
+/// 再描上下曲线。
+fn draw_bridge(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    left: (f32, f32),
+    right: (f32, f32),
+    shade: DiffShade,
+    clip: Rect,
+    edges: bool,
+) {
+    let span_w = area.w.max(0.0);
+    if span_w <= 0.0 {
+        return;
+    }
+    // 一侧高度为 0 时仍画成楔形；两侧都扁成线则无需填充。
+    if left.1 <= left.0 && right.1 <= right.0 {
+        return;
+    }
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
     let at = |t: f32| {
-        let s = ease(t);
+        let s = ease(t.clamp(0.0, 1.0));
         (
             left.0 + (right.0 - left.0) * s,
             left.1 + (right.1 - left.1) * s,
         )
     };
-    // 每列宽半个逻辑像素：缩放倍数为 2 时恰为一个物理像素，边线不出现可见的台阶。
-    const STEP: f32 = 0.5;
-    let columns = (area.w / STEP).max(1.0) as usize;
-    let mut previous = at(0.0);
-    for k in 0..columns {
-        let x = area.x + k as f32 * STEP;
-        let (top, bottom) = at((k as f32 + 1.0) / columns as f32);
-        if bottom > top {
-            frame.rect_clipped(Rect::new(x, top, STEP, bottom - top), 0.0, shade.line, clip);
-        }
-        // 边线：从前一列的位置连接到本列，高度至少 1 逻辑像素。
-        for (from, to) in [(previous.0, top), (previous.1, bottom)] {
-            let (y0, y1) = (from.min(to), from.max(to));
-            let rect = Rect::new(x, y0 - 0.5, STEP, (y1 - y0).max(1.0));
-            frame.rect_clipped(rect, 0.0, shade.edge, clip);
-        }
-        previous = (top, bottom);
+    // 按物理像素取样，斜边足够密，锯齿由 `polygon` 的覆盖率抗锯齿抹平。
+    let samples = (span_w * frame.scale()).ceil().max(8.0).min(64.0) as usize;
+    let mut points = Vec::with_capacity(samples * 2 + 2);
+    for i in 0..=samples {
+        let t = i as f32 / samples as f32;
+        let x = area.x + span_w * t;
+        points.push((x, at(t).0));
     }
+    for i in (0..=samples).rev() {
+        let t = i as f32 / samples as f32;
+        let x = area.x + span_w * t;
+        points.push((x, at(t).1));
+    }
+    frame.polygon(&points, shade.line, clip);
+    if !edges {
+        return;
+    }
+    let mut top = Vec::with_capacity(samples);
+    let mut bottom = Vec::with_capacity(samples);
+    for i in 0..samples {
+        let t0 = i as f32 / samples as f32;
+        let t1 = (i + 1) as f32 / samples as f32;
+        let (x0, x1) = (area.x + span_w * t0, area.x + span_w * t1);
+        let (a, b) = (at(t0), at(t1));
+        top.push(Stroke::Line(x0, a.0, x1, b.0));
+        bottom.push(Stroke::Line(x0, a.1, x1, b.1));
+    }
+    frame.stroke(&top, 1.0, shade.edge, clip);
+    frame.stroke(&bottom, 1.0, shade.edge, clip);
 }
 
 /// 在编辑区的滚动条上标出每处改动在右侧的位置（概览标尺的 Git 改动一列）。
