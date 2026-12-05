@@ -13,8 +13,8 @@ pub(in crate::view) fn draw_top_bar(app: &mut App, frame: &mut Frame<'_>) {
 
 /// 绘制顶栏右端的窗口按钮（最小化、最大化或还原、关闭），由应用绘制标题栏时才有。
 ///
-/// 和顶栏上其他按钮一样，悬停时铺浅色；关闭按钮悬停时铺错误色、图标换成白色，提示点击会
-/// 关掉窗口。终端面板在右边时按钮落在它的标签栏上。
+/// Windows 上按系统标题栏近似：直角悬停底，关闭悬停为固定红底白叉；其它平台与顶栏其它按钮
+/// 一样用圆角浅色悬停，关闭悬停用错误色。终端面板在右边时按钮落在它的标签栏上。
 pub(in crate::view) fn draw_window_controls(app: &App, frame: &mut Frame<'_>) {
     use crate::app::WindowControl;
     if app.layout.controls.w <= 0.0 {
@@ -25,13 +25,7 @@ pub(in crate::view) fn draw_window_controls(app: &App, frame: &mut Frame<'_>) {
     for (button, control) in app.window_control_rects() {
         let hovered = app.pointer.hover == Hover::WindowControl(control);
         let close = control == WindowControl::Close;
-        let color = if close && hovered {
-            frame.rect_clipped(button, RADIUS_ROW, p.error, window);
-            p.text_on_accent
-        } else {
-            draw_button(frame, p, button, window, hovered, false);
-            if hovered { p.text } else { p.text_muted }
-        };
+        let color = window_control_color(frame, p, button, window, hovered, close);
         let at = center(button);
         match control {
             WindowControl::Minimize => icons::minimize(frame, at, 10.0, color, button),
@@ -41,6 +35,41 @@ pub(in crate::view) fn draw_window_controls(app: &App, frame: &mut Frame<'_>) {
             }
             WindowControl::Close => icons::close(frame, at, 9.0, color, button),
         }
+    }
+}
+
+/// 窗口按钮的图标颜色，并按平台画好悬停底。
+fn window_control_color(
+    frame: &mut Frame<'_>,
+    p: &Palette,
+    button: Rect,
+    window: Rect,
+    hovered: bool,
+    close: bool,
+) -> Color {
+    #[cfg(windows)]
+    {
+        // Win11 关闭按钮悬停红（#C42B1C）与白叉，不随应用主题变。
+        const CLOSE_HOVER: Color = Color::hex(0xC42B1C);
+        const CLOSE_ICON: Color = Color::hex(0xFFFFFF);
+        if close && hovered {
+            frame.rect_clipped(button, 0.0, CLOSE_HOVER, window);
+            return CLOSE_ICON;
+        }
+        if hovered {
+            frame.rect_clipped(button, 0.0, p.hover, window);
+            return p.text;
+        }
+        p.text_muted
+    }
+    #[cfg(not(windows))]
+    {
+        if close && hovered {
+            frame.rect_clipped(button, RADIUS_ROW, p.error, window);
+            return p.text_on_accent;
+        }
+        draw_button(frame, p, button, window, hovered, false);
+        if hovered { p.text } else { p.text_muted }
     }
 }
 

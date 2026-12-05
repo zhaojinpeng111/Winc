@@ -2,6 +2,9 @@
 //! 不要系统的边框和标题栏，顶栏右端放最小化、最大化（还原）、关闭三个按钮，顶栏空白处仍然可以
 //! 拖动窗口、双击最大化；窗口没有最大化时，四边和四角各留一条细边，按下拖动改变窗口大小。全屏时
 //! 窗口占满屏幕：不显示窗口按钮，顶栏不拖动窗口，四边也不改变窗口大小。
+//!
+//! Windows 上按钮按系统原生近似摆放：贴窗口右上角、约 40×32、彼此无缝；其它平台仍是顶栏内缩进的
+//! 圆角小按钮。
 
 use winit::window::ResizeDirection;
 
@@ -27,7 +30,18 @@ impl WindowControl {
     ];
 }
 
+/// Windows 自绘窗口按钮宽度（逻辑像素，100% 缩放）；比系统原生 46 略窄，少占标签栏。
+#[cfg(windows)]
+pub(crate) const CAPTION_BUTTON_W: f32 = 40.0;
+/// Windows 11 风格的单个窗口按钮高度（逻辑像素，100% 缩放）。
+#[cfg(windows)]
+pub(crate) const CAPTION_BUTTON_H: f32 = 32.0;
+
+/// 窗口按钮一组的宽度（逻辑像素）。
+#[cfg(windows)]
+pub(crate) const WINDOW_CONTROLS_W: f32 = 3.0 * CAPTION_BUTTON_W;
 /// 窗口按钮一组的宽度（逻辑像素）：三个按钮，彼此相隔 `BUTTON_GAP`。
+#[cfg(not(windows))]
 pub(crate) const WINDOW_CONTROLS_W: f32 = 3.0 * BUTTON + 2.0 * BUTTON_GAP;
 
 /// 窗口边缘可以拖动改变大小的宽度（逻辑像素）。
@@ -66,17 +80,30 @@ impl App {
 
     /// 在顶栏右端放置窗口按钮，标签栏让出这一块；终端面板在右边时它的标签栏也让出。
     ///
-    /// 不由应用绘制标题栏或窗口全屏时为空矩形。
+    /// 不由应用绘制标题栏或窗口全屏时为空矩形。Windows 上贴窗口右上角；其它平台缩进并垂直居中。
     pub(in crate::app) fn place_window_controls(&mut self) {
-        let margin = crate::theme::island_margin(self.display_mode());
         let l = &mut self.layout;
         l.controls = Rect::default();
         if !self.window.controls || self.window.fullscreen {
             return;
         }
-        let top = margin + (TOP_BAR - BUTTON) / 2.0;
-        let right = l.window.right() - margin - 6.0;
-        l.controls = Rect::new(right - WINDOW_CONTROLS_W, top, WINDOW_CONTROLS_W, BUTTON);
+        #[cfg(windows)]
+        {
+            let right = l.window.right();
+            l.controls = Rect::new(
+                right - WINDOW_CONTROLS_W,
+                0.0,
+                WINDOW_CONTROLS_W,
+                CAPTION_BUTTON_H,
+            );
+        }
+        #[cfg(not(windows))]
+        {
+            let margin = crate::theme::island_margin(self.display_mode());
+            let top = margin + (TOP_BAR - BUTTON) / 2.0;
+            let right = l.window.right() - margin - 6.0;
+            l.controls = Rect::new(right - WINDOW_CONTROLS_W, top, WINDOW_CONTROLS_W, BUTTON);
+        }
         let end = l.controls.x - TAB_GAP;
         if l.tabs.right() > end {
             l.tabs.w = (end - l.tabs.x).max(0.0);
@@ -86,9 +113,13 @@ impl App {
     /// 每个窗口按钮的位置。
     pub(crate) fn window_control_rects(&self) -> [(Rect, WindowControl); 3] {
         let c = self.layout.controls;
+        #[cfg(windows)]
+        let (width, gap) = (CAPTION_BUTTON_W, 0.0);
+        #[cfg(not(windows))]
+        let (width, gap) = (BUTTON, BUTTON_GAP);
         std::array::from_fn(|i| {
-            let x = c.x + i as f32 * (BUTTON + BUTTON_GAP);
-            (Rect::new(x, c.y, BUTTON, BUTTON), WindowControl::ALL[i])
+            let x = c.x + i as f32 * (width + gap);
+            (Rect::new(x, c.y, width, c.h), WindowControl::ALL[i])
         })
     }
 

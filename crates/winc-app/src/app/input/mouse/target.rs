@@ -30,6 +30,9 @@ impl App {
         }
         // 窗口过程只除以系统 DPI；布局区域需先乘应用缩放，与其输入坐标保持一致。
         let zoom = self.zoom();
+        let scale = |r: cpui_render::Rect| {
+            cpui_render::Rect::new(r.x * zoom, r.y * zoom, r.w * zoom, r.h * zoom)
+        };
         crate::windows::WindowHitTest {
             caption_height: crate::theme::top_bar_end(self.display_mode()) * zoom,
             resize_border: if self.window.controls {
@@ -38,11 +41,16 @@ impl App {
                 0.0
             },
             control_gap: TAB_GAP * zoom,
-            client: self
-                .caption_controls()
-                .into_iter()
-                .map(|r| cpui_render::Rect::new(r.x * zoom, r.y * zoom, r.w * zoom, r.h * zoom))
-                .collect(),
+            client: self.caption_controls().into_iter().map(scale).collect(),
+            // 仅窗口按钮压过缩放边；侧栏分隔条等仍让顶边改大小优先。
+            client_over_resize: if self.window.controls {
+                self.window_control_rects()
+                    .into_iter()
+                    .map(|(r, _)| scale(r))
+                    .collect()
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -417,12 +425,12 @@ impl App {
         if self.modal_open() {
             return Target::Blocked;
         }
-        // 窗口最外圈的细边用于改变窗口大小，位于所有部件之上；窗口按钮位于顶栏右端。
-        if let Some(direction) = self.resize_edge_at(x, y) {
-            return Target::ResizeEdge(direction);
-        }
+        // 窗口按钮优先于外圈缩放边：Windows 贴边关闭钮落在缩放角内时仍可点到。
         if let Some(control) = self.window_control_at(x, y) {
             return Target::WindowControl(control);
+        }
+        if let Some(direction) = self.resize_edge_at(x, y) {
+            return Target::ResizeEdge(direction);
         }
         // 最大化的 Git 面板盖住了编辑区：编辑区里的补全、选区工具、改动卡片和冲突按钮在面板下面，
         // 不响应；提示条、快速打开面板和查找对话框仍在面板上面。

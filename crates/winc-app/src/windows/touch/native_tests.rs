@@ -74,6 +74,7 @@ fn native_touch_uses_system_move_resize_and_snap() {
                 resize_border: 4.0,
                 control_gap: 0.0,
                 client: vec![Rect::new(10.0, 8.0, 50.0, 32.0)],
+                ..WindowHitTest::default()
             });
             let RawWindowHandle::Win32(handle) = window.window_handle().unwrap().as_raw() else {
                 unreachable!()
@@ -451,4 +452,32 @@ fn native_caption_double_clicks_ignore_client_control_columns() {
     assert!(hit.double_click_zooms(20.0, -23.0));
     assert!(!hit.double_click_zooms(20.0, 3.0));
     assert!(hit.double_click_zooms(150.0, 3.0));
+}
+
+/// 贴边的窗口按钮落在缩放边内时，仍按客户区处理，避免右上角点不到关闭。
+#[test]
+fn caption_client_controls_win_over_resize_border() {
+    let close = Rect::new(560.0, 0.0, 40.0, 32.0);
+    let hit = WindowHitTest {
+        caption_height: 40.0,
+        resize_border: 4.0,
+        control_gap: 2.0,
+        client: vec![close, Rect::new(297.0, 0.0, 6.0, 400.0)],
+        client_over_resize: vec![close],
+    };
+    assert_eq!(
+        hit.hit(598.0, 2.0, 600.0, 400.0, false),
+        HTCLIENT,
+        "落在关闭按钮上的缩放角应交给客户区"
+    );
+    assert_eq!(
+        hit.hit(298.5, 0.5, 600.0, 400.0, false),
+        HTTOP,
+        "侧栏分隔条仍让顶边缩放优先"
+    );
+    assert_eq!(
+        hit.hit(598.0, 200.0, 600.0, 400.0, false),
+        HTRIGHT,
+        "按钮以外的右边缘仍可缩放"
+    );
 }

@@ -44,6 +44,8 @@ pub struct WindowHitTest {
     pub control_gap: f32,
     /// 顶栏中按客户区接收输入的控件矩形（系统逻辑像素）。
     pub client: Vec<Rect>,
+    /// 优先于缩放边的客户区矩形（贴边窗口按钮）；其它 `client` 仍让缩放边抢先。
+    pub client_over_resize: Vec<Rect>,
 }
 
 impl WindowHitTest {
@@ -53,6 +55,10 @@ impl WindowHitTest {
     /// 即保留系统的默认结果。
     pub fn hit(&self, x: f32, y: f32, width: f32, height: f32, maximized: bool) -> u32 {
         if !Rect::new(0.0, 0.0, width, height).contains(x, y) {
+            return HTCLIENT;
+        }
+        // 贴边窗口按钮优先于缩放边，避免右上角关闭钮被系统当成改大小。
+        if self.client_over_resize.iter().any(|r| r.contains(x, y)) {
             return HTCLIENT;
         }
         let edge = self.resize_border;

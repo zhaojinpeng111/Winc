@@ -91,7 +91,8 @@ fn verify_caption_controls(app: &App) {
     for y in (0..TOP_BAR_END as usize).step_by(2) {
         for x in (0..size.w as usize).step_by(2) {
             let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
-            // 系统命中测试先判断窗口边缘、后判断控件（`WindowHitTest::hit`），边缘处无须检查。
+            // 系统命中测试先判断窗口边缘，再判断控件；贴边窗口按钮由 `client_over_resize`
+            // 例外。边缘处无须检查客户区互补。
             let window = app.touch_window_at(x, y);
             if matches!(window, Some(WindowTouch::Resize(_))) {
                 continue;
@@ -287,6 +288,49 @@ fn touch_title_bar_starts_on_contact_without_scrolling_or_long_press() {
     // 第二次落指构成双击，并清除前一次按下的记录。
     touch(&mut app, 2, TouchPhase::Started, x, y);
     assert!(app.pointer.title_click.is_none());
+}
+
+/// Windows 自绘标题栏：窗口按钮贴右上角（约 40×32、无缝），右上角命中为关闭而非缩放。
+#[cfg(windows)]
+#[test]
+fn windows_caption_buttons_flush_to_top_right_and_beat_resize_edge() {
+    use crate::app::WindowControl;
+
+    let mut app = document();
+    app.window.controls = true;
+    app.relayout();
+    paint(&mut app);
+
+    let window = app.layout.window;
+    let controls = app.layout.controls;
+    assert_eq!(controls.y, 0.0);
+    assert_eq!(controls.h, 32.0);
+    assert_eq!(controls.w, 120.0);
+    assert_eq!(controls.right(), window.right());
+    assert!(
+        app.layout.tabs.right() <= controls.x - TAB_GAP + 0.5,
+        "标签栏应让出窗口按钮"
+    );
+
+    let rects = app.window_control_rects();
+    assert_eq!(rects[0].1, WindowControl::Minimize);
+    assert_eq!(rects[1].1, WindowControl::Maximize);
+    assert_eq!(rects[2].1, WindowControl::Close);
+    for (rect, _) in &rects {
+        assert_eq!(rect.w, 40.0);
+        assert_eq!(rect.h, 32.0);
+        assert_eq!(rect.y, 0.0);
+    }
+    assert_eq!(rects[0].0.x, controls.x);
+    assert_eq!(rects[2].0.right(), window.right());
+
+    let (x, y) = (window.right() - 1.0, 1.0);
+    assert_eq!(app.window_control_at(x, y), Some(WindowControl::Close));
+    assert_eq!(
+        app.touch_window_at(x, y),
+        None,
+        "贴边关闭按钮不应被当成缩放边"
+    );
 }
 
 #[cfg(windows)]
