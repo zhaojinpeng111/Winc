@@ -96,8 +96,12 @@ pub struct Hits {
     pub(crate) folded: Vec<(Rect, usize)>,
     /// 超长行截断说明中「显示整行」的可点击区域和行号，绘制时记录。
     pub(crate) long_lines: Vec<(Rect, usize)>,
-    /// 光标所在行末尾的当前行追溯标注的可点击区域和行号，绘制时记录。
+    /// 光标所在行末尾的当前行追溯标注的悬停区域和行号，绘制时记录；标注本身不跳转。
     pub(crate) inline_blame: Option<(Rect, usize)>,
+    /// 当前行追溯详情卡及其与行尾标注之间空隙的命中区和行号；指针在其上时卡片保持显示。
+    pub(crate) inline_blame_card: Option<(Rect, usize)>,
+    /// 详情卡中可点击跳到日志的区域（短提交号、提交说明）和行号。
+    pub(crate) inline_blame_open: Vec<(Rect, usize)>,
     /// 提交视图中的可点击区域，绘制时更新。
     pub(crate) commit: Vec<(Rect, CommitTarget)>,
     /// 侧栏搜索空状态中「打开目录」按钮的位置。
@@ -238,6 +242,8 @@ impl Hits {
             folded,
             long_lines,
             inline_blame,
+            inline_blame_card,
+            inline_blame_open,
             commit,
             search_open_folder,
             conflict_card,
@@ -313,6 +319,8 @@ impl Hits {
         folded.clear();
         long_lines.clear();
         *inline_blame = None;
+        *inline_blame_card = None;
+        inline_blame_open.clear();
         commit.clear();
         *search_open_folder = None;
         *conflict_card = None;

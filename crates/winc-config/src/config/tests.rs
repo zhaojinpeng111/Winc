@@ -640,6 +640,7 @@ fn round_trips_through_json() {
         system_proxy: Some(false),
         network_proxy: Some("socks5h://proxy.example:1080".to_owned()),
         git_inline_blame: Some(false),
+        git_inline_blame_card: Some(false),
         git_commit_history: Some(true),
         git_line_counts: Some(false),
         git_auto_fetch: Some(true),

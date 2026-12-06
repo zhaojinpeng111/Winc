@@ -353,7 +353,9 @@ impl App {
             Target::HttpRun(line) => Hover::HttpRun(line),
             Target::LongLine(line) => Hover::LongLine(line),
             Target::Blame(line) => Hover::Blame(line),
-            Target::InlineBlame(line) => Hover::InlineBlame(line),
+            Target::InlineBlame(line)
+            | Target::InlineBlameCard(line)
+            | Target::InlineBlameOpen(line) => Hover::InlineBlame(line),
             Target::ChangeMark(hunk) => Hover::ChangeMark(hunk),
             Target::Editor if let Some(hit) = self.inlay_hit(x, y) => Hover::Inlay(hit.spot),
             Target::Editor | Target::Gutter
@@ -476,6 +478,19 @@ impl App {
                 return Target::NoticeClose(hit.id);
             }
             return Target::Notice(hit.id);
+        }
+        // 当前行追溯详情卡：短提交号或提交说明跳到日志，卡片其余部分挡住下方文字并保持悬停。
+        if let Some(&(_, line)) = (self.hits.inline_blame_open.iter())
+            .find(|(rect, _)| rect.contains(x, y))
+            .filter(|_| !under_panel)
+        {
+            return Target::InlineBlameOpen(line);
+        }
+        if let Some((rect, line)) = self.hits.inline_blame_card
+            && rect.contains(x, y)
+            && !under_panel
+        {
+            return Target::InlineBlameCard(line);
         }
         // 诊断卡片中的「快速修复」打开代码操作菜单。
         if let Some(fix) = self.hits.lsp_diagnostic_card.and_then(|card| card.fix)
@@ -1313,7 +1328,6 @@ impl App {
         } else if matches!(
             self.pointer.hover,
             Hover::Log(crate::app::git::log::LogTarget::Line(..))
-                | Hover::InlineBlame(_)
                 | Hover::TerminalBlock(_)
                 | Hover::Diff(crate::app::DiffTarget::Sticky(..))
                 | Hover::MarkdownLink(_)
@@ -1324,9 +1338,15 @@ impl App {
                 )
         ) || self.terminal.link.is_some()
             || self.pointer.link.is_some()
-            || matches!(target, Target::Panel(Hover::Panel(PanelButton::OpenFolder)))
+            || matches!(
+                target,
+                Target::InlineBlameOpen(_) | Target::Panel(Hover::Panel(PanelButton::OpenFolder))
+            )
+            // 详情卡关闭时，行末追溯标注可点跳到日志。
+            || (matches!(target, Target::InlineBlame(_)) && !self.inline_blame_card_on())
         {
             // 提交图中的线可点击（沿线跳转）；终端中命令块的色带和吸顶的命令行同样可点击。
+            // 详情卡开着时仅卡内短提交号可点；关闭时行末标注也可点。
             CursorIcon::Pointer
         } else if matches!(self.pointer.drag, Drag::MarkdownBlock) {
             CursorIcon::Grabbing
@@ -1462,8 +1482,12 @@ pub(super) enum Target {
     LongLine(usize),
     /// 逐行追溯的标注，参数为行号（从 0 起）。
     Blame(usize),
-    /// 行尾当前行追溯的标注，参数为行号（从 0 起）。
+    /// 行尾当前行追溯的标注，参数为行号（从 0 起）；悬停出详情卡，本身不跳转。
     InlineBlame(usize),
+    /// 当前行追溯详情卡的空白区域，参数为行号（从 0 起）；保持悬停，不跳转。
+    InlineBlameCard(usize),
+    /// 当前行追溯详情卡中的短提交号或提交说明，参数为行号（从 0 起）；点击后跳到日志。
+    InlineBlameOpen(usize),
     /// 行号栏上标出的改动，参数为改动块的序号。
     ChangeMark(usize),
     /// `.http` 文件行号栏中发送请求的按钮，参数为请求行的行号（从 0 起）。

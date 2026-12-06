@@ -1275,7 +1275,8 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         }
         Hover::RulerChange(hunk) => app.ruler_tip(hunk),
         Hover::Blame(line) => app.blame_tip(line),
-        Hover::InlineBlame(line) => app.inline_blame_tip(line),
+        // 详情卡关闭时用普通悬停提示；开着时由 `draw_tooltip` 画卡片。
+        Hover::InlineBlame(line) if !app.inline_blame_card_on() => app.inline_blame_tip(line),
         Hover::LatexStatus => Some((app.hits.latex_status, app.latex_status_tip()?)),
         Hover::LatexProblem(line) => app.latex_problem_tip(line),
         Hover::Change(target) => {

@@ -100,8 +100,8 @@ fn a_file_that_is_not_an_icon_is_rejected() {
     assert_eq!(build_icon::icon_resources(&ico, 1), None);
 }
 
-/// macOS 图标的底板位于模板规定的位置：在 1024 × 1024 的画布上距各边约 100 像素；`ICON_TILE`
-/// 与 SVG 中底板的宽度相同。
+/// 透明图标：SVG 声明与 [`crate::dmg::ICON_TILE`] 同宽的安全区；经 macOS 缩放后，字形仍留出
+/// 足够边距（系统阴影），且中线方向有足够实体像素。
 #[test]
 fn the_macos_icon_follows_the_app_icon_template() {
     let text = std::fs::read_to_string(root().join("crates/winc-app/assets/icon.svg")).unwrap();
@@ -113,7 +113,13 @@ fn the_macos_icon_follows_the_app_icon_template() {
     let left = (0..1024).find(|&x| opaque(x, 512)).unwrap();
     let right = (0..1024).rev().find(|&x| opaque(x, 512)).unwrap();
     let top = (0..1024).find(|&y| opaque(512, y)).unwrap();
-    for edge in [left, 1023 - right, top] {
-        assert!((98..=102).contains(&edge), "{left} {right} {top}");
+    let bottom = (0..1024).rev().find(|&y| opaque(512, y)).unwrap();
+    // 透明底无满铺底板：边距应明显大于模板的 100px 阴影区，且字形本身够大。
+    for edge in [left, 1023 - right, top, 1023 - bottom] {
+        assert!(edge >= 80, "margin {edge} too small: {left} {right} {top} {bottom}");
     }
+    assert!(
+        right - left >= 400 && bottom - top >= 200,
+        "glyph too small: {left} {right} {top} {bottom}"
+    );
 }

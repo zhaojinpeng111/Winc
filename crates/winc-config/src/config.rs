@@ -357,6 +357,8 @@ pub struct Config {
     pub network_proxy: Option<String>,
     /// 是否在光标所在行的末尾淡淡地显示最后修改这一行的作者、时间和提交说明，默认为是。
     pub git_inline_blame: Option<bool>,
+    /// 当前行追溯是否用悬停详情卡（卡内短提交号跳转）；关闭时行末标注可点直接跳到日志。默认为是。
+    pub git_inline_blame_card: Option<bool>,
     /// 是否在提交视图的更改下方列出最近的提交和提交图，默认为否。
     pub git_commit_history: Option<bool>,
     /// 是否在提交视图中显示各文件和各组的增删行数，默认为是。

@@ -283,6 +283,7 @@ impl App {
         // 先提交名字。
         match target {
             Target::Blocked
+            | Target::InlineBlameCard(_)
             | Target::Notice(_)
             | Target::LspFix
             | Target::LspTip(_)
@@ -485,7 +486,10 @@ impl App {
                 self.focus = Focus::Editor;
                 self.show_whole_line(line);
             }
-            Target::Blame(line) | Target::InlineBlame(line) => self.click_blame(line),
+            Target::Blame(line) | Target::InlineBlameOpen(line) => self.click_blame(line),
+            // 详情卡开着时行尾标注不跳转，按编辑区落点；关闭时点击行末直接跳到日志。
+            Target::InlineBlame(_) if self.inline_blame_card_on() => self.click_editor(x, y),
+            Target::InlineBlame(line) => self.click_blame(line),
             Target::ChangeMark(_) => {
                 self.click_change_mark(x, y);
             }

@@ -68,6 +68,7 @@ impl App {
                 self.config.git_trust_all_repositories == Some(true)
             }
             Setting::GitInlineBlame => self.config.git_inline_blame != Some(false),
+            Setting::GitInlineBlameCard => self.config.git_inline_blame_card != Some(false),
             Setting::GitCommitHistory => self.config.git_commit_history == Some(true),
             Setting::GitLineCounts => self.config.git_line_counts != Some(false),
             Setting::GitAutoFetch => self.config.git_auto_fetch == Some(true),
@@ -206,6 +207,7 @@ impl App {
             Setting::GitStagingArea => self.config.git_staging_area = Some(on),
             Setting::GitCombinedDiff => self.config.git_combined_diff = Some(on),
             Setting::GitInlineBlame => self.config.git_inline_blame = Some(on),
+            Setting::GitInlineBlameCard => self.config.git_inline_blame_card = Some(on),
             Setting::GitCommitHistory => self.config.git_commit_history = Some(on),
             Setting::GitLineCounts => self.config.git_line_counts = Some(on),
             Setting::GitAutoFetch => self.config.git_auto_fetch = Some(on),

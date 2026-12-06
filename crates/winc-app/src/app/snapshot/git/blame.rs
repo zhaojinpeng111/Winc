@@ -273,13 +273,15 @@ fn the_history_of_selected_lines_lists_only_their_commits() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 悬停在行尾当前行追溯标注上时异步读取完整提交说明并显示详情提示，点击后跳转到日志中的提交。
-/// 仅开启当前行追溯即可生效，未提交的行不显示提示且点击无效果。
+/// 详情卡开着（默认）时：悬停行尾标注出详情卡，行尾本身不可点，点卡内短提交号才跳到日志。
 #[test]
 fn inline_blame_hover_shows_full_commit_and_click_opens_log() {
+    use std::time::{Duration, Instant};
+
     let Some((mut app, root)) = git_app("git-inline-blame-hover", false) else {
         return;
     };
+    assert!(app.inline_blame_card_on());
     let who = ("Alice Chen", "alice@example.com");
     let body = "改用全网卡地址监听\n\n方便容器环境直接转发请求";
     dated_commit(
@@ -305,32 +307,88 @@ fn inline_blame_hover_shows_full_commit_and_click_opens_log() {
     let cy = rect.y + rect.h / 2.0;
     assert_eq!(app.hover_at(cx, cy), Hover::InlineBlame(1));
     app.on_mouse_move(cx, cy);
-    assert_eq!(app.pointer.cursor_icon, winit::window::CursorIcon::Pointer);
+    // 详情卡开着时行尾标注本身不是按钮，悬停时保持默认光标。
+    assert_eq!(app.pointer.cursor_icon, winit::window::CursorIcon::Default);
+    app.overlays.tooltip.since = Some(
+        Instant::now() - crate::theme::TOOLTIP_DELAY - crate::app::animation::TOOLTIP_FADE,
+    );
+    app.overlays.tooltip.shown = true;
     paint(&mut app);
 
     let commit = app.blame_commit(1).expect("该行有提交");
-    let (_, tip) = app.inline_blame_tip(1).expect("悬停提示可用");
-    assert!(tip.contains("改用全网卡地址监听"), "{tip}");
-    assert!(tip.contains("方便容器环境直接转发请求"), "{tip}");
-    assert!(tip.contains("Alice Chen"), "{tip}");
-    assert!(tip.contains(&commit.oid), "{tip}");
-    assert_eq!(commit.oid.len(), 40);
-    let abs = crate::app::git::log::local_text(commit.time, commit.offset);
-    assert!(tip.contains(&abs), "{tip}");
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    let rel = crate::app::git::blame::blame_time(&commit, now);
-    assert!(tip.contains(&rel), "{tip}");
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        app.poll_blame();
+        let message = app.inline_blame_message(&commit);
+        if message.contains("方便容器环境直接转发请求") {
+            break;
+        }
+        assert!(Instant::now() < until, "完整提交说明未读到：{message}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    paint(&mut app);
 
-    // 点击标注跳转到日志并选中该提交。
+    let (card, card_line) = app.hits.inline_blame_card.expect("详情卡已记录命中区");
+    assert_eq!(card_line, 1);
+    assert!(card.w > 0.0 && card.h > 0.0);
+    assert!(
+        app.hits
+            .inline_blame_open
+            .iter()
+            .any(|&(_, open_line)| open_line == 1),
+        "短提交号与提交说明应可点"
+    );
+    let message = app.inline_blame_message(&commit);
+    assert!(message.contains("改用全网卡地址监听"), "{message}");
+    assert!(message.contains("方便容器环境直接转发请求"), "{message}");
+    assert_eq!(commit.author, "Alice Chen");
+    assert_eq!(commit.oid.len(), 40);
+
+    // 点击行尾标注不跳转。
     click(&mut app, (cx, cy));
+    assert!(!app.log_active());
+
+    // 重新悬停出行尾标注与详情卡；经标注与卡片之间的空隙移到短提交号，悬停保持。
+    app.on_mouse_move(cx, cy);
+    app.overlays.tooltip.since = Some(
+        Instant::now() - crate::theme::TOOLTIP_DELAY - crate::app::animation::TOOLTIP_FADE,
+    );
+    app.overlays.tooltip.shown = true;
+    paint(&mut app);
+    let (zone, _) = app.hits.inline_blame_card.expect("粘滞命中区已记录");
+    let open = app
+        .hits
+        .inline_blame_open
+        .last()
+        .copied()
+        .expect("短提交号可点区域仍在");
+    assert_eq!(open.1, 1);
+    let mid_x = (cx + open.0.x + open.0.w / 2.0) / 2.0;
+    let mid_y = (rect.bottom() + open.0.y) / 2.0;
+    assert!(zone.contains(mid_x, mid_y), "空隙应落在粘滞命中区内");
+    app.on_mouse_move(mid_x, mid_y);
+    paint(&mut app);
+    assert_eq!(app.pointer.hover, Hover::InlineBlame(1));
+    assert!(app.hits.inline_blame_card.is_some());
+    assert!(!app.hits.inline_blame_open.is_empty(), "移入空隙后卡片仍在");
+    // 点提交说明同样跳到日志（绘制时说明在前、短提交号在后）。
+    let message = app
+        .hits
+        .inline_blame_open
+        .first()
+        .copied()
+        .expect("提交说明可点区域");
+    let mx = message.0.x + message.0.w / 2.0;
+    let my = message.0.y + (message.0.h / 2.0).min(9.0);
+    app.on_mouse_move(mx, my);
+    assert_eq!(app.pointer.hover, Hover::InlineBlame(1));
+    assert_eq!(app.pointer.cursor_icon, winit::window::CursorIcon::Pointer);
+    click(&mut app, (mx, my));
     assert!(app.log_active());
     let view = app.editor.active().unwrap().log.as_deref().unwrap();
     assert_eq!(view.selected_oid(), Some(commit.oid.as_str()));
 
-    // 回到文件并编辑为未提交的行：不显示标注的点击区域和提示。
+    // 回到文件并编辑为未提交的行：不显示标注与详情卡。
     app.open_path(&root.join("src/server.rs"));
     let pos = app.editor.active().unwrap().text().line_start(1);
     app.select(pos, pos);
@@ -340,7 +398,72 @@ fn inline_blame_hover_shows_full_commit_and_click_opens_log() {
     app.select(pos, pos);
     paint(&mut app);
     assert_eq!(app.hits.inline_blame, None);
-    assert_eq!(app.inline_blame_tip(1), None);
+    assert_eq!(app.hits.inline_blame_card, None);
+    assert!(app.hits.inline_blame_open.is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 关闭详情卡时：行末标注可点，直接跳到日志；悬停用普通提示，不出详情卡。
+#[test]
+fn inline_blame_click_jumps_when_detail_card_is_off() {
+    use std::time::{Duration, Instant};
+
+    let Some((mut app, root)) = git_app("git-inline-blame-click", false) else {
+        return;
+    };
+    app.config.git_inline_blame_card = Some(false);
+    assert!(!app.inline_blame_card_on());
+    let who = ("Alice Chen", "alice@example.com");
+    let body = "改用全网卡地址监听\n\n方便容器环境直接转发请求";
+    dated_commit(
+        &root,
+        "src/server.rs",
+        "fn main() {\n    let addr = \"0.0.0.0:8080\";\n}\n",
+        body,
+        who,
+        1,
+    );
+    app.git_refresh();
+    app.open_path(&root.join("src/server.rs"));
+    paint(&mut app);
+
+    let line_start = app.editor.active().unwrap().text().line_start(1);
+    app.select(line_start, line_start);
+    paint(&mut app);
+    let (rect, hit_line) = app.hits.inline_blame.expect("行尾追溯标注已记录命中区");
+    assert_eq!(hit_line, 1);
+
+    let cx = rect.x + rect.w / 2.0;
+    let cy = rect.y + rect.h / 2.0;
+    assert_eq!(app.hover_at(cx, cy), Hover::InlineBlame(1));
+    app.on_mouse_move(cx, cy);
+    assert_eq!(app.pointer.cursor_icon, winit::window::CursorIcon::Pointer);
+    app.overlays.tooltip.since = Some(
+        Instant::now() - crate::theme::TOOLTIP_DELAY - crate::app::animation::TOOLTIP_FADE,
+    );
+    app.overlays.tooltip.shown = true;
+    paint(&mut app);
+    assert_eq!(app.hits.inline_blame_card, None);
+    assert!(app.hits.inline_blame_open.is_empty());
+
+    let commit = app.blame_commit(1).expect("该行有提交");
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        app.poll_blame();
+        let (_, tip) = app.inline_blame_tip(1).expect("普通悬停提示可用");
+        if tip.contains("方便容器环境直接转发请求") {
+            assert!(tip.contains("Alice Chen"), "{tip}");
+            assert!(tip.contains(&commit.oid), "{tip}");
+            break;
+        }
+        assert!(Instant::now() < until, "完整提交说明未读到：{tip}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    click(&mut app, (cx, cy));
+    assert!(app.log_active());
+    let view = app.editor.active().unwrap().log.as_deref().unwrap();
+    assert_eq!(view.selected_oid(), Some(commit.oid.as_str()));
     let _ = std::fs::remove_dir_all(&root);
 }
 

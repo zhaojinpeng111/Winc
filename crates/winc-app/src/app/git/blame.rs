@@ -215,6 +215,11 @@ impl App {
             && self.editor.active().is_some_and(|doc| doc.id == id)
     }
 
+    /// 当前行追溯是否使用悬停详情卡（默认是）；关闭时行末标注可点直接跳到日志。
+    pub(crate) fn inline_blame_card_on(&self) -> bool {
+        self.config.git_inline_blame_card != Some(false)
+    }
+
     /// `key` 是否需要逐行追溯的结果：文档开着追溯一栏或用于当前行追溯，差异的一侧开着追溯。
     fn blame_wanted(&self, key: BlameKey) -> bool {
         match key {
@@ -632,7 +637,7 @@ impl App {
         Some((rect, blame_label(&commit)))
     }
 
-    /// 处理对逐行追溯一栏或行尾标注中第 `line` 行的点击：在日志标签中选中对应的提交。
+    /// 处理对逐行追溯一栏或当前行追溯详情卡短提交号第 `line` 行的点击：在日志标签中选中对应的提交。
     ///
     /// 文件在另一个仓库里时（打开的目录里有几个仓库）先切换到那个仓库：提交在它的日志里。
     pub(in crate::app) fn click_blame(&mut self, line: usize) {
@@ -682,9 +687,19 @@ impl App {
         });
     }
 
+    /// 返回当前行追溯详情中使用的提交说明：已缓存完整说明时用全文，否则用摘要。
+    pub(crate) fn inline_blame_message(&self, commit: &BlameCommit) -> String {
+        match self.git.blame.messages.get(&commit.oid) {
+            Some(BlameMessage::Ready(text)) if !text.trim().is_empty() => {
+                text.trim().replace("\r\n", "\n")
+            }
+            _ => commit.summary.clone(),
+        }
+    }
+
     /// 返回鼠标悬停在行尾当前行追溯第 `line` 行时的提示：锚点矩形和完整提交详情。
     ///
-    /// 包含完整提交说明、作者、绝对和相对时间以及完整提交号。尚未提交的行返回 `None`。
+    /// 关闭详情卡时使用普通悬停提示；开启详情卡时由卡片绘制，此函数仍可供测试读取正文。
     pub(crate) fn inline_blame_tip(&self, line: usize) -> Option<(Rect, String)> {
         let (rect, hit_line) = self.hits.inline_blame?;
         if hit_line != line {
@@ -699,12 +714,7 @@ impl App {
 
     /// 构造行尾当前行追溯悬停提示的正文：完整提交说明、作者与时间（绝对和相对）以及完整提交号。
     pub(crate) fn inline_blame_tip_text(&self, commit: &BlameCommit, now: i64) -> String {
-        let message = match self.git.blame.messages.get(&commit.oid) {
-            Some(BlameMessage::Ready(text)) if !text.trim().is_empty() => {
-                text.trim().replace("\r\n", "\n")
-            }
-            _ => commit.summary.clone(),
-        };
+        let message = self.inline_blame_message(commit);
         let abs = local_text(commit.time, commit.offset);
         let rel = blame_time(commit, now);
         format!(

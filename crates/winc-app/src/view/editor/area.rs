@@ -430,7 +430,7 @@ struct Screen<'a> {
     ages: Option<(i64, i64)>,
     now: i64,
     blame_hover: Option<u32>,
-    /// 当前行追溯：光标所在的行和要写在行尾的说明。
+    /// 当前行追溯：光标所在的行和要写在行尾的说明（悬停出详情卡，卡内短提交号可跳转）。
     line_blame: Option<(usize, String)>,
     /// LaTeX 编译出错的行（从 0 起，从小到大）。
     problems: Vec<usize>,

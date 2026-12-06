@@ -71,6 +71,13 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         git::commit::draw_history_card(app, frame, i, app.tooltip_opacity());
         return;
     }
+    // 当前行追溯（详情卡开着时）：画详情卡（短提交号可点跳到日志），不画一行提示。
+    if let Hover::InlineBlame(line) = app.pointer.hover
+        && app.inline_blame_card_on()
+    {
+        git::inline_blame::draw_inline_blame_card(app, frame, line, app.tooltip_opacity());
+        return;
+    }
     let tip = workspace::panel::tooltip(app)
         .or_else(|| workspace::search_dialog::tooltip(app))
         .or_else(|| git_tip(app))

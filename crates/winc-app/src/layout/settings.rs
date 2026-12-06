@@ -317,6 +317,8 @@ pub enum Setting {
     GitTrustAllRepositories,
     /// 光标所在行末尾的追溯提示（`git.inlineBlame`）。
     GitInlineBlame,
+    /// 当前行追溯用悬停详情卡还是行末直接点击（`git.inlineBlameCard`）。
+    GitInlineBlameCard,
     /// 提交视图中的提交历史（`git.commitHistory`）。
     GitCommitHistory,
     /// 提交视图中的增删行数（`git.lineCounts`）。
@@ -544,6 +546,7 @@ impl Setting {
             S::GitRememberCredentials => "git.rememberCredentials",
             S::GitTrustAllRepositories => "git.trustAllRepositories",
             S::GitInlineBlame => "git.inlineBlame",
+            S::GitInlineBlameCard => "git.inlineBlameCard",
             S::GitCommitHistory => "git.commitHistory",
             S::GitLineCounts => "git.lineCounts",
             S::GitAutoFetch => "git.autoFetch",
@@ -727,6 +730,7 @@ impl Setting {
             Setting::GitTrustAllRepositories => t!("settings-git-trust-all"),
             Setting::Proxy => t!("settings-proxy"),
             Setting::GitInlineBlame => t!("settings-git-inline-blame"),
+            Setting::GitInlineBlameCard => t!("settings-git-inline-blame-card"),
             Setting::GitCommitHistory => t!("settings-git-commit-history"),
             Setting::GitLineCounts => t!("settings-git-line-counts"),
             Setting::GitAutoFetch => t!("settings-git-auto-fetch"),
@@ -879,6 +883,7 @@ impl Setting {
             Setting::GitTrustAllRepositories => Some(t!("settings-git-trust-all-desc")),
             Setting::Proxy => Some(t!("settings-proxy-desc")),
             Setting::GitInlineBlame => Some(t!("settings-git-inline-blame-desc")),
+            Setting::GitInlineBlameCard => Some(t!("settings-git-inline-blame-card-desc")),
             Setting::GitCommitHistory => Some(t!("settings-git-commit-history-desc")),
             Setting::GitLineCounts => Some(t!("settings-git-line-counts-desc")),
             Setting::GitAutoFetch => Some(t!("settings-git-auto-fetch-desc")),

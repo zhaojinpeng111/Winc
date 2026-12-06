@@ -372,6 +372,7 @@ impl SettingsPage {
                         S::DiffInline,
                         S::DiffCollapse,
                         S::GitInlineBlame,
+                        S::GitInlineBlameCard,
                     ],
                 ),
                 group(
@@ -591,9 +592,11 @@ impl Setting {
             | S::DiffInline
             | S::DiffCollapse => SettingsPage::Git,
             S::GitCombinedDiff | S::GitScanDepth => SettingsPage::Git,
-            S::GitInlineBlame | S::GitPullMode | S::GitConfirmPush | S::GitAutoFetch => {
-                SettingsPage::Git
-            }
+            S::GitInlineBlame
+            | S::GitInlineBlameCard
+            | S::GitPullMode
+            | S::GitConfirmPush
+            | S::GitAutoFetch => SettingsPage::Git,
             S::GitCommitHistory | S::GitLineCounts => SettingsPage::Git,
             S::GitRememberCredentials | S::GitTrustAllRepositories => SettingsPage::Git,
             S::GitGenerateCommitMessage

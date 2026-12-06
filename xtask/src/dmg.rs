@@ -535,9 +535,10 @@ const PROJECT_ICON_SOURCES: [&str; 2] = [
 /// 项目文件文档图标（`.icns`）的文件名（不含扩展名），即 `Info.plist` 中该类型的图标名。
 const PROJECT_ICON: &str = "winc-project";
 
-/// `ICON_SOURCE` 中图标底板的宽度（像素），以 1024 × 1024 的画布计，即底板 `<rect>` 的 `width`。
+/// `ICON_SOURCE` 中图标安全区的宽度（像素），以 1024 × 1024 的画布计，即设计区 `<rect>` 的 `width`。
 ///
-/// 底板接近铺满画布，Windows、Linux 的图标按原样使用；macOS 的图标缩小到 [`MACOS_ICON_TILE`]。
+/// 安全区接近铺满画布；Windows、Linux 按原样使用，macOS 再缩到 [`MACOS_ICON_TILE`]。透明图标无实心底板时，
+/// 该宽度仍表示设计安全区，供缩放比例使用。
 pub(crate) const ICON_TILE: f32 = 920.0;
 
 /// macOS 应用图标中底板的边长（像素），以 1024 × 1024 的画布计。
