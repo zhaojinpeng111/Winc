@@ -693,7 +693,6 @@ impl App {
                 Rect::default(),
             );
         }
-        let outline = self.outline_column_room();
         let island = crate::theme::island_gap(self.display_mode());
         let l = &mut self.layout;
         let gap = if shown < 1.0 { 0.0 } else { island };
@@ -706,9 +705,7 @@ impl App {
                 w if w > 0.0 => w,
                 _ => terminal::DEFAULT_WIDTH,
             };
-            // 编辑区右侧的大纲紧贴编辑区、排在面板里侧：面板先让出它的宽度，至少保留最小宽度。
-            let most = (room - outline).max(terminal::MIN_WIDTH);
-            let w = w.clamp(terminal::MIN_WIDTH, most);
+            let w = w.clamp(terminal::MIN_WIDTH, room);
             let shrink = ((w + island) * shown).round();
             for rect in [&mut l.top_bar, &mut l.tabs, &mut l.editor, &mut l.text] {
                 rect.w = (rect.w - shrink).max(0.0);

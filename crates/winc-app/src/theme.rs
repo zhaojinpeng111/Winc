@@ -694,8 +694,8 @@ pub const ISLAND_MARGIN: f32 = 6.0;
 pub const ISLAND_GAP: f32 = 6.0;
 /// 紧凑模式下窗口边缘到卡片的留白：贴齐窗口边缘。
 pub const COMPACT_ISLAND_MARGIN: f32 = 0.0;
-/// 紧凑模式下分区间距：透出窗口底色的 1 像素细线。
-pub const COMPACT_ISLAND_GAP: f32 = 1.0;
+/// 紧凑模式下分区间距。
+pub const COMPACT_ISLAND_GAP: f32 = 2.0;
 /// 顶栏下边缘的纵坐标（标准模式）：卡片上方的留白加顶栏高度。
 pub const TOP_BAR_END: f32 = ISLAND_MARGIN + TOP_BAR;
 /// 状态栏高度。
