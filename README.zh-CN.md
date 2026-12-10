@@ -209,3 +209,14 @@ Winc 免费开源，感谢每一位赞助者。您的支持将持续投入 Winc 
 ## 许可证
 
 winc 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）授权；0.2.0 之前的版本以 Apache License 2.0 授权。另见 [NOTICE](NOTICE)。
+
+
+## todo
+
+- [ ] 布局按钮分散, 左上角有, 右上角有, 每个panel 也有, 参考 jetbrain or vscode
+- [ ] pdf 预览优化支持, 跳转页, 目录
+- [ ] 目录默认顶死, 短目录上下居中是不是比较好
+- [ ] 部分需要弹框的操作, 应该就近确认, 否则需要移动鼠标点击
+- [ ] 统一分割线交互和样式
+- [ ] tab 下方添加分割线
+- [ ] 浮动对话框查找支持文件编辑
