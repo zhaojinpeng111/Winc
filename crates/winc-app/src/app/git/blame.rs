@@ -218,11 +218,6 @@ impl App {
             && self.editor.active().is_some_and(|doc| doc.id == id)
     }
 
-    /// 当前行追溯是否使用悬停详情卡（默认是）；关闭时行末标注可点直接跳到日志。
-    pub(crate) fn inline_blame_card_on(&self) -> bool {
-        self.config.git_inline_blame_card != Some(false)
-    }
-
     /// `key` 是否需要逐行追溯的结果：文档开着追溯一栏或用于当前行追溯，差异的一侧开着追溯。
     fn blame_wanted(&self, key: BlameKey) -> bool {
         match key {

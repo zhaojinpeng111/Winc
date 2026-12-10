@@ -152,7 +152,6 @@ impl Setting {
             | Setting::GitRememberCredentials
             | Setting::GitTrustAllRepositories
             | Setting::GitInlineBlame
-            | Setting::GitInlineBlameCard
             | Setting::GitCommitHistory
             | Setting::GitLineCounts
             | Setting::GitAutoFetch

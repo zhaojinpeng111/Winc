@@ -6,7 +6,6 @@
 
 pub(super) mod changes;
 pub(super) mod commit;
-pub(super) mod inline_blame;
 pub(super) mod log;
 pub(super) mod merge;
 pub(super) mod panel;

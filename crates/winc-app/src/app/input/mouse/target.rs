@@ -346,9 +346,7 @@ impl App {
             Target::HttpRun(line) => Hover::HttpRun(line),
             Target::LongLine(line) => Hover::LongLine(line),
             Target::Blame(line) => Hover::Blame(line),
-            Target::InlineBlame(line)
-            | Target::InlineBlameCard(line)
-            | Target::InlineBlameOpen(line) => Hover::InlineBlame(line),
+            Target::InlineBlame(line) => Hover::InlineBlame(line),
             // 指针从标注移到追溯卡片上时仍指着该标注，卡片保持显示。
             Target::BlameCard | Target::BlameOpen(_) => match self.pointer.hover {
                 hover @ Hover::InlineBlame(_) => hover,
@@ -480,19 +478,6 @@ impl App {
                 return Target::NoticeClose(hit.id);
             }
             return Target::Notice(hit.id);
-        }
-        // 当前行追溯详情卡：短提交号或提交说明跳到日志，卡片其余部分挡住下方文字并保持悬停。
-        if let Some(&(_, line)) = (self.hits.inline_blame_open.iter())
-            .find(|(rect, _)| rect.contains(x, y))
-            .filter(|_| !under_panel)
-        {
-            return Target::InlineBlameOpen(line);
-        }
-        if let Some((rect, line)) = self.hits.inline_blame_card
-            && rect.contains(x, y)
-            && !under_panel
-        {
-            return Target::InlineBlameCard(line);
         }
         // 诊断卡片右上角的复制按钮。
         if let Some(copy) = self.hits.lsp_diagnostic_card.and_then(|card| card.copy)
@@ -1248,12 +1233,8 @@ pub(super) enum Target {
     LongLine(usize),
     /// 逐行追溯的标注，参数为行号（从 0 起）。
     Blame(usize),
-    /// 行尾当前行追溯的标注，参数为行号（从 0 起）；悬停出详情卡，本身不跳转。
+    /// 行尾当前行追溯的标注，参数为行号（从 0 起）。
     InlineBlame(usize),
-    /// 当前行追溯详情卡的空白区域，参数为行号（从 0 起）；保持悬停，不跳转。
-    InlineBlameCard(usize),
-    /// 当前行追溯详情卡中的短提交号或提交说明，参数为行号（从 0 起）；点击后跳到日志。
-    InlineBlameOpen(usize),
     /// 行尾追溯卡片上按钮以外的部分。
     BlameCard,
     /// 行尾追溯卡片中的「查看提交」，参数为行号。

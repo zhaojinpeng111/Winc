@@ -371,7 +371,6 @@ impl App {
         // 分支。
         match target {
             Target::Blocked
-            | Target::InlineBlameCard(_)
             | Target::Notice(_)
             | Target::LspFix
             | Target::LspCopy
@@ -587,10 +586,8 @@ impl App {
                 self.set_focus(Focus::Editor);
                 self.show_whole_line(line);
             }
-            Target::Blame(line) | Target::InlineBlameOpen(line) => self.click_blame(line),
-            // 详情卡开着时行尾标注不跳转，按编辑区落点。
-            Target::InlineBlame(_) if self.inline_blame_card_on() => self.click_editor(x, y),
-            // 详情卡关闭时（同 `dev`）只在按住主修饰键时查看提交，普通点击与点行尾空白相同。
+            Target::Blame(line) => self.click_blame(line),
+            // 行尾追溯只在按住主修饰键时查看提交，普通点击与点行尾空白相同。
             Target::InlineBlame(line) if self.command_held() => self.click_blame(line),
             Target::ChangeMark(_) => {
                 self.click_change_mark(x, y);

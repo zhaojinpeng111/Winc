@@ -379,8 +379,6 @@ pub enum Setting {
     GitTrustAllRepositories,
     /// 光标所在行末尾的追溯提示（`git.inlineBlame`）。
     GitInlineBlame,
-    /// 当前行追溯用悬停详情卡还是行末直接点击（`git.inlineBlameCard`）。
-    GitInlineBlameCard,
     /// 提交视图中的提交历史（`git.commitHistory`）。
     GitCommitHistory,
     /// 提交视图中的增删行数（`git.lineCounts`）。

@@ -225,11 +225,8 @@ impl App {
                     crate::app::preview::markdown::TocTarget::Heading(_)
                         | crate::app::preview::markdown::TocTarget::Pin
                 )
-        ) || matches!(target, Target::BlameOpen(_) | Target::InlineBlameOpen(_))
-            // 详情卡关闭时，按住主修饰键单击行尾标注才跳到日志；详情卡开着时标注本身不可点。
-            || matches!(target, Target::InlineBlame(_))
-                && self.command_held()
-                && !self.inline_blame_card_on()
+        ) || matches!(target, Target::BlameOpen(_))
+            || matches!(target, Target::InlineBlame(_)) && self.command_held()
             || self.terminal.link.is_some()
             || self.pointer.link.is_some()
             || matches!(target, Target::Panel(Hover::Panel(PanelButton::OpenFolder)))
