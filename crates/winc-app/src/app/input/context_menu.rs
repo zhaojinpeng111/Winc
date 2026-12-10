@@ -572,6 +572,8 @@ pub enum MenuCommand {
     LogSquashInto,
     /// 日志里选中的一段提交：压缩成一个提交，说明在对话框里编辑。
     LogSquashCommits,
+    /// 日志里选中的两个提交：比较两者。
+    LogCompareCommits,
     /// 日志里的提交：删除它，之后的提交重新应用（先确认）。
     LogDropCommit,
     /// 日志里 `HEAD` 指向的提交：撤销提交，更改留在暂存区（先确认）。
@@ -1032,6 +1034,8 @@ pub enum MenuTarget {
     Keymap,
     /// 状态栏中一个文档的语言。
     Language(DocumentId),
+    /// 可编辑的预览中，原文位置（字节偏移）所在的围栏代码块的语言。
+    CodeLanguage(usize),
     /// 分支选择器里第几个分支（[`crate::app::git::GitState::branches`] 的下标）的操作。
     BranchOps(usize),
     /// 分支选择器中第几个标签（`GitState::tags` 的下标）行尾的「⋯」。

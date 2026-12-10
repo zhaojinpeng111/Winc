@@ -57,11 +57,11 @@ impl App {
                 }
             }
             MenuTarget::LogCommit(oid) => self.run_log_commit_command(command, &oid, true),
-            MenuTarget::LogCommits(oids) => {
-                if command == MenuCommand::LogSquashCommits {
-                    self.start_squash_commits(oids);
-                }
-            }
+            MenuTarget::LogCommits(oids) => match command {
+                MenuCommand::LogSquashCommits => self.start_squash_commits(oids),
+                MenuCommand::LogCompareCommits => self.compare_log_commits(&oids),
+                _ => {}
+            },
             MenuTarget::HistoryCommit(oid) => self.run_log_commit_command(command, &oid, false),
             MenuTarget::LogFile(i, path) => self.run_log_file_command(command, i, path),
             MenuTarget::SearchResult(path, m) => self.run_search_result_command(command, path, m),
@@ -596,6 +596,19 @@ impl App {
                 MenuCommand::ShortcutAdd => self.start_key_edit(action, true),
                 MenuCommand::ShortcutRemove => self.remove_shortcuts(action),
                 MenuCommand::ShortcutReset => self.reset_shortcuts(action),
+                _ => {}
+            },
+            MenuTarget::CodeLanguage(at) => match command {
+                MenuCommand::UseLanguage(i) => {
+                    if let Some(&language) = winc_syntax::languages().get(i)
+                        && self.set_code_language(at, Some(language.id))
+                    {
+                        self.update_state(move |state| state.remember_language(language.id));
+                    }
+                }
+                MenuCommand::UsePlainText => {
+                    self.set_code_language(at, None);
+                }
                 _ => {}
             },
             MenuTarget::Indent(id)

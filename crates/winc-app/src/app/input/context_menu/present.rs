@@ -788,6 +788,10 @@ impl App {
                 };
                 document_language_menu(doc.path.is_some(), &self.state.recent_languages)
             }
+            // 代码块没有文件名，不列「按文件名识别」。
+            MenuTarget::CodeLanguage(_) => {
+                document_language_menu(false, &self.state.recent_languages)
+            }
             MenuTarget::ReadOnly(id) => {
                 let own = self.editor.document(*id).is_some_and(|doc| doc.is_locked());
                 read_only_menu(own, self.editor.all_locked())
@@ -911,7 +915,14 @@ impl App {
             ),
             MenuTarget::LogCommits(oids) => {
                 let enabled = self.log_commits_squashable(oids);
-                vec![MenuEntry::Item(MenuCommand::LogSquashCommits, enabled)]
+                let mut menu = vec![MenuEntry::Item(MenuCommand::LogSquashCommits, enabled)];
+                if oids.len() == 2 {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::LogCompareCommits, true),
+                    ]);
+                }
+                menu
             }
             MenuTarget::LogCommit(oid) | MenuTarget::HistoryCommit(oid) => {
                 let in_log = matches!(target, MenuTarget::LogCommit(_));
