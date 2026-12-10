@@ -116,7 +116,10 @@ fn the_macos_icon_follows_the_app_icon_template() {
     let bottom = (0..1024).rev().find(|&y| opaque(512, y)).unwrap();
     // 透明底无满铺底板：边距应明显大于模板的 100px 阴影区，且字形本身够大。
     for edge in [left, 1023 - right, top, 1023 - bottom] {
-        assert!(edge >= 80, "margin {edge} too small: {left} {right} {top} {bottom}");
+        assert!(
+            edge >= 80,
+            "margin {edge} too small: {left} {right} {top} {bottom}"
+        );
     }
     assert!(
         right - left >= 400 && bottom - top >= 200,

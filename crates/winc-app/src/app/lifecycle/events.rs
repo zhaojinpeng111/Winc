@@ -67,6 +67,12 @@ impl ApplicationHandler<UserEvent> for App {
             }
         }
 
+        // 窗口按钮在顶栏两端的排布：Linux 上跟随桌面的设置（见 `crate::gnome`），其他平台都在右端。
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(controls) = crate::gnome::current() {
+            self.window.buttons = controls;
+        }
+
         // 由应用绘制标题栏时不使用系统的边框和标题栏（见 `App::sync_title_bar`）。
         self.sync_title_bar();
         attributes = attributes.with_decorations(!self.window.controls);
@@ -207,7 +213,10 @@ impl ApplicationHandler<UserEvent> for App {
                 &window,
                 // 这三个按钮在卡片顶部的顶栏里垂直居中：顶栏上方有显示模式对应的留白，
                 // 按钮按高度为留白两倍加顶栏高度的区域居中。
-                f64::from(crate::theme::top_bar_end(self.display_mode()) + crate::theme::island_margin(self.display_mode())),
+                f64::from(
+                    crate::theme::top_bar_end(self.display_mode())
+                        + crate::theme::island_margin(self.display_mode()),
+                ),
                 f64::from(crate::theme::traffic_light_left(self.display_mode())),
                 move || {
                     if let Some(proxy) = &proxy {
@@ -244,7 +253,7 @@ impl ApplicationHandler<UserEvent> for App {
             && self.editor.workspace.is_some()
             && self.panels.sidebar.visible
         {
-            self.focus = Focus::Tree;
+            self.set_focus(Focus::Tree);
         }
 
         self.announce_readonly();
@@ -260,7 +269,8 @@ impl ApplicationHandler<UserEvent> for App {
         }
 
         self.relayout();
-        self.ensure_caret_visible();
+        // 恢复的视口可以不包含光标；命令行指定的位置由首帧的 run_when_loaded 定位。
+        self.clamp_scroll();
 
         // 先在尚未显示（Windows 上为遮蔽）的窗口上绘制第一帧，再显示窗口，避免出现一帧白屏。
         self.redraw();
@@ -303,9 +313,18 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
         self.handle_event(event);
+        self.settle_focus();
     }
 
     fn window_event(&mut self, _event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        self.handle_window_event(event);
+        self.settle_focus();
+    }
+}
+
+impl App {
+    /// 处理窗口事件 `event`。
+    fn handle_window_event(&mut self, event: WindowEvent) {
         if matches!(
             event,
             WindowEvent::KeyboardInput { .. }
@@ -394,11 +413,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.set_occluded(occluded);
             }
             WindowEvent::ModifiersChanged(modifiers) => {
-                let state = modifiers.state();
-                if !state.difference(self.pointer.modifiers).is_empty() {
-                    self.dismiss_lsp_tooltip();
-                }
-                self.pointer.modifiers = state;
+                self.modifiers_changed(modifiers.state());
                 let pressed = winit::keyboard::ModifiersKeyState::Pressed;
                 self.pointer.option_side = (
                     modifiers.lalt_state() == pressed,
@@ -411,6 +426,11 @@ impl ApplicationHandler<UserEvent> for App {
                     self.update_terminal_link();
                 }
                 self.update_text_link();
+                // 按住主修饰键时行尾追溯标注变为链接。
+                if matches!(self.pointer.hover, Hover::InlineBlame(_)) {
+                    self.update_cursor_icon();
+                    self.request_redraw();
+                }
                 self.tab_switch_modifiers();
                 // 拖动文字时按下、松开复制键，指针在移动与复制之间切换。
                 if self.text_drop().is_some() {
@@ -486,6 +506,47 @@ impl ApplicationHandler<UserEvent> for App {
 }
 
 impl App {
+    /// 把焦点移到 `focus`，并核对焦点与输入框的对应。
+    ///
+    /// `App` 的焦点只在这里改写，不直接赋值给 `focus` 字段。
+    pub(in crate::app) fn set_focus(&mut self, focus: Focus) {
+        self.focus = focus;
+        self.settle_focus();
+    }
+
+    /// 核对焦点与输入框，两者必须对应：开着的输入框持有焦点，持有焦点的输入框仍然开着。
+    ///
+    /// 焦点移走时，文件树里输入名字的一行和终端标签的改名框随之收尾；输入框已不在时，焦点
+    /// 回到文件树和终端。日志已不显示时，日志的输入框把焦点交还编辑区。每个事件处理完之后
+    /// 也核对一次，兜住后台任务的完成。
+    pub(in crate::app) fn settle_focus(&mut self) {
+        if self.panels.name_input.is_some() && !self.name_input_holds_focus() {
+            self.finish_name_input();
+        }
+        if self.terminal.rename.is_some() && self.focus != Focus::TerminalRename {
+            self.finish_terminal_rename(true);
+        }
+        let prompt = self.panels.name_input.is_some() || self.bars.goto_input.is_some();
+        if self.focus == Focus::Prompt && !prompt {
+            self.focus = Focus::Tree;
+        }
+        if self.focus == Focus::TerminalRename && self.terminal.rename.is_none() {
+            self.focus = Focus::Terminal;
+        }
+        if matches!(self.focus, Focus::LogFilter | Focus::LogBranchSearch) && !self.log_active() {
+            self.focus = Focus::Editor;
+        }
+    }
+
+    /// 按下的修饰键变为 `state`：按下新的修饰键时收起悬停卡片，指针在语言提示卡片上或其中有
+    /// 选区时保留。
+    pub(in crate::app) fn modifiers_changed(&mut self, state: winit::keyboard::ModifiersState) {
+        if !state.difference(self.pointer.modifiers).is_empty() && !self.lsp_tip_held() {
+            self.dismiss_hover_card();
+        }
+        self.pointer.modifiers = state;
+    }
+
     /// 窗口获得或失去焦点时的处理：光标闪烁、检查磁盘上的改动、自动保存等。
     pub(in crate::app) fn focus_changed(&mut self, focused: bool) {
         self.window.focused = focused;
@@ -504,6 +565,8 @@ impl App {
             self.reload_state();
         } else {
             self.cancel_chord();
+            // 离开窗口时关掉窗口内画出来的菜单：回来时它已经不对应当前看到的位置。
+            self.dismiss_popup();
             self.close_tab_switch();
             let ids: Vec<DocumentId> = self.editor.documents.iter().map(|d| d.id).collect();
             self.auto_save(&ids);
@@ -580,6 +643,7 @@ impl App {
             | UserEvent::Reread
             | UserEvent::TreeScanned
             | UserEvent::RunConfigsLoaded
+            | UserEvent::ProjectConfigRead
             | UserEvent::TabsPrepared
             | UserEvent::Saved
             | UserEvent::Loaded
@@ -608,8 +672,15 @@ impl App {
             UserEvent::GitShowLog => self.git_show_log(),
             UserEvent::GitOutput => self.refresh_git_output(),
             UserEvent::GitProgress => self.clone_progressed(),
-            UserEvent::GitCommitAndPush => self.git_commit_and_push(),
-            UserEvent::GitCommitAndSync => self.git_commit_and_sync(),
+            UserEvent::GitCommitStageAll(ok, never) => self.stage_all_confirmed(ok, never),
+            UserEvent::GitCommitAndPush(stages) => {
+                self.agree_stage_all(stages);
+                self.git_commit_and_push();
+            }
+            UserEvent::GitCommitAndSync(stages) => {
+                self.agree_stage_all(stages);
+                self.git_commit_and_sync();
+            }
             UserEvent::GitUndoCommit => self.undo_last_commit(),
             UserEvent::ReplaceAllConfirmed(total) => self.replace_all_confirmed(total),
             UserEvent::RunApproved(config) => self.approved_run(*config),
@@ -652,7 +723,6 @@ impl App {
             UserEvent::SaveChoice(choice) => self.answer_save_prompt(choice),
             UserEvent::Overwrite(id, choice) => self.answer_overwrite(id, choice),
             UserEvent::FolderItem(path) => self.open_path(&path),
-            UserEvent::NewWindow => self.new_window(None),
             // 提示框对应的窗口可能已经关闭：找不到目标窗口时不打开。
             UserEvent::FocusFolder(path) => _ = self.focus_window_with(&path),
             // 应用层在将事件分发给窗口之前已处理。
@@ -660,10 +730,12 @@ impl App {
                 let _ = answer.send(false);
             }
             UserEvent::Opened(_)
+            | UserEvent::NewWindow
             | UserEvent::UpdateFound(_)
             | UserEvent::UpdateTick
             | UserEvent::UpdateState(_)
             | UserEvent::SystemThemeChanged(_)
+            | UserEvent::WindowControlsChanged(_)
             | UserEvent::ThemesLoaded(..) => {}
             UserEvent::Move(paths, dir, never_ask) => self.confirm_move(&paths, &dir, never_ask),
             UserEvent::OpenFolderIn(path, new_window, never_ask) => {
@@ -702,6 +774,9 @@ impl App {
                 }
             }
             UserEvent::TrafficLightsMoved => {
+                // 退出全屏时，最后一次大小改变发生在系统结束全屏状态之前，过渡结束时须再次读取。
+                self.sync_fullscreen();
+                self.sync_window_corners();
                 #[cfg(target_os = "macos")]
                 self.finish_hiding();
                 self.relayout();
@@ -763,6 +838,10 @@ impl App {
     /// [`crate::winc`]）。窗口何时退出由应用层决定，本窗口只设置 `Closing::quit_requested`。
     pub(crate) fn tick(&mut self) -> Option<Instant> {
         let now = Instant::now();
+        // 启动时系统交来的文件和目录在首次空闲之前打开，之后才能确定窗口仍然为空。
+        if self.window.handle.is_some() {
+            self.open_startup_terminal();
+        }
         self.track_navigation();
         self.check_lsp_rename();
 
@@ -852,6 +931,7 @@ impl App {
 
             if show {
                 self.overlays.tooltip.shown = true;
+                self.request_inline_blame_preview(now);
                 self.request_redraw();
             } else {
                 earliest(&mut wake, tooltip_at);

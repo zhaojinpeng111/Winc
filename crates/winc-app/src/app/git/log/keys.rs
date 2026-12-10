@@ -66,7 +66,11 @@ impl App {
             self.clear_log_compare();
             self.extend_log_selection(row);
         } else {
-            self.select_log_row(row);
+            // 离开选中的一段时，它的合并差异一起退出。
+            if ranged {
+                self.clear_log_compare();
+            }
+            self.browse_log_row(row);
         }
     }
 
@@ -79,6 +83,7 @@ impl App {
         if let Some(view) = self.log_doc_mut().and_then(|d| d.log.as_deref_mut()) {
             view.anchor = anchor.filter(|&anchor| anchor != row);
         }
+        self.compare_selected_range();
         self.request_redraw();
     }
 
@@ -230,7 +235,7 @@ impl App {
                 }
             }
             self.clear_log_compare();
-            self.focus = self.log_focus();
+            self.set_focus(self.log_focus());
             self.select_log_row(row);
             return true;
         }

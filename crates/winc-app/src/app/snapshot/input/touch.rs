@@ -312,7 +312,7 @@ fn windows_caption_buttons_flush_to_top_right_and_beat_resize_edge() {
         "标签栏应让出窗口按钮"
     );
 
-    let rects = app.window_control_rects();
+    let rects: Vec<_> = app.window_control_rects().collect();
     assert_eq!(rects[0].1, WindowControl::Minimize);
     assert_eq!(rects[1].1, WindowControl::Maximize);
     assert_eq!(rects[2].1, WindowControl::Close);

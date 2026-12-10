@@ -12,6 +12,7 @@ mod code_fold;
 pub(super) mod combined;
 mod files;
 mod find;
+mod ribbon;
 mod split;
 mod sticky;
 mod transfer;
@@ -28,7 +29,7 @@ use winc_editor::diff_view::{DiffSide, DiffView, LEFT, RIGHT, SideRow};
 use winc_i18n::t;
 
 use super::editor::{
-    HIGHLIGHT_BUDGET, caret_bar, draw_extra_caret, draw_glyphs, draw_modal_caret, draw_text_caret,
+    caret_bar, draw_extra_caret, draw_glyphs, draw_modal_caret, draw_text_caret,
     draw_whitespace_mark, whitespace_boundary, whitespace_shown,
 };
 use super::*;
@@ -37,6 +38,7 @@ use crate::app::vim::CaretShape;
 use crate::app::{DIFF_TEXT_PAD, DiffParts, DiffTarget, Focus, HunkKind};
 use crate::icons::Direction;
 use crate::layout::{GIT_LANE, Ruler, editor_content_height};
+pub(in crate::view) use ribbon::draw_ribbon;
 
 /// 中间一栏勾选框的边长（逻辑像素）；「»」按钮的图标尺寸相同，左右成对。
 const DIFF_BUTTON: f32 = 13.0;
@@ -82,6 +84,7 @@ fn draw_fade(
     let shade = DiffShade {
         line: shade.line.alpha(alpha),
         word: shade.word.alpha(alpha),
+        head: shade.head.alpha(alpha),
         edge: shade.edge.alpha(alpha),
         mark: shade.mark.alpha(alpha),
     };
@@ -398,7 +401,7 @@ fn draw_header(
             DiffTarget::Layout => icons::single_column(frame, c, p.text_muted, rect),
             DiffTarget::Combined if combined_on => icons::files(frame, c, 1.0, p.text, rect),
             DiffTarget::Combined => icons::files(frame, c, 1.0, p.text_muted, rect),
-            _ if view.collapses() => icons::expand_all(frame, c, p.text_muted, rect),
+            _ if view.shows_folds() => icons::expand_all(frame, c, p.text_muted, rect),
             _ => icons::collapse_all(frame, c, p.text_muted, rect),
         }
         hits.push((rect, target));
@@ -590,8 +593,7 @@ fn edit_state(app: &App, view: &DiffView, lines: Range<usize>) -> EditState {
         read,
         read_caret,
         modal,
-        searched: (app.layout.search.h > 0.0 && app.bars.search.document() == Some(source.id))
-            .then_some((RIGHT, 0)),
+        searched: snapshot.map(|side| (side, 0)),
     }
 }
 
@@ -798,6 +800,17 @@ fn draw_body(
         (unified || aligned).then(|| body.y + (view.hunk_pos(h) - pos) as f32 * lh - lift)
     };
     let drawn = drawn_rows(view, body, (scroll, shift), pos, lh);
+    let mut last = [None, None];
+    for row in &drawn {
+        if let SideRow::Line { line, .. } = view.rows[row.side][row.row] {
+            last[row.side] = last[row.side].max(Some(line));
+        }
+    }
+    for (side, line) in [&mut view.old, &mut view.new].into_iter().zip(last) {
+        if let Some(line) = line {
+            app.caches.highlight_pending |= !side.highlighter.prepare(&side.text, line);
+        }
+    }
     let foldable = code_fold::foldable_lines(app, view, parts, &drawn);
     // 各段改动的暂存状态；文件不在提交视图里、只能按文件暂存时为空，不绘制任何勾选框。
     let kind = app.active_diff_kind();
@@ -857,6 +870,7 @@ fn draw_body(
         let fold_shade = DiffShade {
             line: fill,
             word: fill,
+            head: fill,
             edge: fill,
             mark: fill,
         };
@@ -1031,18 +1045,9 @@ fn draw_body(
                 None => Breaks::default(),
             };
             prefix = std::cell::OnceCell::new();
-            let state = text_side
+            text_side
                 .highlighter
-                .state_at(&text_side.text, line, HIGHLIGHT_BUDGET);
-            app.caches.highlight_pending |= state.is_none();
-            let language = text_side.highlighter.language();
-            tokens.clear();
-            let _ = winc_syntax::highlight_line(
-                language,
-                &chars,
-                state.unwrap_or_default(),
-                &mut tokens,
-            );
+                .tokens(&text_side.text, line, &mut tokens);
         }
         // 本行各字符之前的格数在首次使用时计算一次，改动的字符、查找结果、选区、光标均按列查表。
         // 本段之外的列限制到本段的两端，绘制宽度为 0。
@@ -1193,7 +1198,8 @@ fn draw_body(
                     let mut near = selections[skip..].iter().take_while(|s| s.0.0 <= line);
                     near.any(|&(start, end)| start <= (line, col) && (line, col) < end)
                 };
-                if whitespace_shown(whitespace, col, boundary, in_selection) {
+                let outside = [None, None];
+                if whitespace_shown(whitespace, &chars, col, boundary, outside, in_selection) {
                     let x = origin_x + at(col) * app.metrics.cell;
                     if x > clip.right() {
                         break;
@@ -1322,6 +1328,7 @@ fn draw_body(
         let shade = DiffShade {
             line: fill,
             word: fill,
+            head: fill,
             edge: fill,
             mark: fill,
         };
@@ -1360,15 +1367,7 @@ fn draw_body(
                 body,
             );
         } else if !unified {
-            draw_hunk_bridge(
-                frame,
-                &parts.panes,
-                ribbon,
-                (l0, l1),
-                (r0, r1),
-                shade,
-                body,
-            );
+            draw_hunk_bridge(frame, &parts.panes, ribbon, (l0, l1), (r0, r1), shade, body);
         }
         for (side, (y0, y1)) in [(LEFT, (l0, l1)), (RIGHT, (r0, r1))] {
             if !unified && aligned && y1 < end {
@@ -1438,23 +1437,6 @@ fn draw_body(
     drawn
 }
 
-/// 在 `area` 内绘制一条带子：左端为 `left` 的上下沿，右端为 `right` 的上下沿，中间按 S 形曲线
-/// 过渡。合并视图等只需要连接带本身时使用；并排差异见 [`draw_hunk_bridge`]。
-///
-/// 用抗锯齿多边形填充，避免逐列矩形在斜边上的锯齿。
-pub(in crate::view) fn draw_ribbon(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    left: (f32, f32),
-    right: (f32, f32),
-    shade: DiffShade,
-    clip: Rect,
-) {
-    // 合并视图在不等高时再描上下沿，便于看出轮廓。
-    let curved = (left.0 - right.0).abs() > 0.5 || (left.1 - right.1).abs() > 0.5;
-    draw_bridge(frame, area, left, right, shade, clip, curved);
-}
-
 /// 并排时在两侧 `pane.rect` 上整块铺改动底色（含行号栏），避免逐行矩形留下水平缝隙。
 fn fill_hunk_panes(
     frame: &mut Frame<'_>,
@@ -1486,7 +1468,7 @@ fn draw_hunk_bridge(
     shade: DiffShade,
     clip: Rect,
 ) {
-    draw_bridge(frame, ribbon, left, right, shade, clip, true);
+    draw_ribbon(frame, ribbon, left, right, shade, clip);
     // 平直段同样走抗锯齿笔画，与连接带曲线在 ribbon 左右缘相接。
     let mut lines = Vec::with_capacity(4);
     let left_pane = panes[LEFT].rect;
@@ -1512,64 +1494,6 @@ fn draw_hunk_bridge(
     if !lines.is_empty() {
         frame.stroke(&lines, 1.0, shade.edge, clip);
     }
-}
-
-/// 在 `area` 内按 smoothstep 连接 `left`/`right` 的上下沿，用多边形抗锯齿填充；`edges` 为真时
-/// 再描上下曲线。
-fn draw_bridge(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    left: (f32, f32),
-    right: (f32, f32),
-    shade: DiffShade,
-    clip: Rect,
-    edges: bool,
-) {
-    let span_w = area.w.max(0.0);
-    if span_w <= 0.0 {
-        return;
-    }
-    // 一侧高度为 0 时仍画成楔形；两侧都扁成线则无需填充。
-    if left.1 <= left.0 && right.1 <= right.0 {
-        return;
-    }
-    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
-    let at = |t: f32| {
-        let s = ease(t.clamp(0.0, 1.0));
-        (
-            left.0 + (right.0 - left.0) * s,
-            left.1 + (right.1 - left.1) * s,
-        )
-    };
-    // 按物理像素取样，斜边足够密，锯齿由 `polygon` 的覆盖率抗锯齿抹平。
-    let samples = (span_w * frame.scale()).ceil().max(8.0).min(64.0) as usize;
-    let mut points = Vec::with_capacity(samples * 2 + 2);
-    for i in 0..=samples {
-        let t = i as f32 / samples as f32;
-        let x = area.x + span_w * t;
-        points.push((x, at(t).0));
-    }
-    for i in (0..=samples).rev() {
-        let t = i as f32 / samples as f32;
-        let x = area.x + span_w * t;
-        points.push((x, at(t).1));
-    }
-    frame.polygon(&points, shade.line, clip);
-    if !edges {
-        return;
-    }
-    let mut top = Vec::with_capacity(samples);
-    let mut bottom = Vec::with_capacity(samples);
-    for i in 0..samples {
-        let t0 = i as f32 / samples as f32;
-        let t1 = (i + 1) as f32 / samples as f32;
-        let (x0, x1) = (area.x + span_w * t0, area.x + span_w * t1);
-        let (a, b) = (at(t0), at(t1));
-        top.push(Stroke::Line(x0, a.0, x1, b.0));
-        bottom.push(Stroke::Line(x0, a.1, x1, b.1));
-    }
-    frame.stroke(&top, 1.0, shade.edge, clip);
-    frame.stroke(&bottom, 1.0, shade.edge, clip);
 }
 
 /// 在编辑区的滚动条上标出每处改动在右侧的位置（概览标尺的 Git 改动一列）。
@@ -1614,10 +1538,20 @@ fn draw_overview(
         content,
     );
 
-    // 两侧各一条水平滚动条，共用一个滚动位置。
     let scroll_x = app.editor.documents[index].scroll_x;
     let tab_width = app.editor.active_tab_width();
     let bars = DiffHScroll::of(parts, view, app.metrics.cell, tab_width);
+    draw_diff_hscroll(app, frame, &bars, owner, scroll_x);
+}
+
+/// 绘制差异两侧的水平滚动条，两条共用横向位置 `scroll_x`；`owner` 是所属文档。
+fn draw_diff_hscroll(
+    app: &mut App,
+    frame: &mut Frame<'_>,
+    bars: &DiffHScroll,
+    owner: u64,
+    scroll_x: f32,
+) {
     for (side, (area, _)) in DIFF_HSCROLL.into_iter().enumerate() {
         let bar = bars.thumb(side, scroll_x);
         let look = app.scrollbar_look(area, owner, scroll_x, bar.map(|(track, _)| track));
