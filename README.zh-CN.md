@@ -220,3 +220,6 @@ winc 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later�
 - [ ] 统一分割线交互和样式
 - [ ] tab 下方添加分割线
 - [ ] 浮动对话框查找支持文件编辑
+- [ ] pdf, word, excel 打开时无法编辑, tab 上标明 只读
+- [ ] 浮动查找时, 侧栏是否有显示查找界面的必要
+- [ ] markdown 中 table, 超出文字显示宽度范围
