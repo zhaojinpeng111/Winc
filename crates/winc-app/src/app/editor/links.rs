@@ -204,18 +204,44 @@ impl App {
         }
     }
 
+    /// 返回搜索结果标签页中位置 `pos` 所在可跳转行的整行范围，供按住修饰键时加下划线和切换指针。
+    fn result_link_at(&self, pos: usize) -> Option<TextLink> {
+        let doc = self.editor.active().filter(|doc| doc.shows_text())?;
+        let links = self
+            .panels
+            .global
+            .result_editors
+            .get(&doc.id)
+            .filter(|links| links.revision == doc.revision)?;
+        let text = doc.text();
+        let (line, _) = text.pos_to_line_col(pos);
+        links.lines.get(line)?.as_ref()?;
+        let from = text.line_start(line);
+        let to = if line + 1 < text.line_count() {
+            text.line_start(line + 1).saturating_sub(1)
+        } else {
+            text.end_pos()
+        };
+        Some(TextLink {
+            doc: doc.id,
+            revision: doc.revision,
+            from,
+            to,
+            url: None,
+        })
+    }
+
     /// 返回前台窗格中鼠标指着的链接或名字；鼠标在行尾之后的空白处时没有。
     fn link_under_mouse(&self) -> Option<TextLink> {
         let (x, y) = self.pointer.mouse;
         if !self.over_editor_text() {
             return None;
         }
-        // `pos_at` 取最近的光标位置；左移半格后得到鼠标所在的字符，用于排除链接之外的点。
-        let pos = self.pos_at(x, y)?;
-        let under = self.pos_at(x - self.metrics.cell / 2.0, y)?;
-        (self.text_link_at(pos))
+        let pos = self.pos_under(x, y)?;
+        (self.result_link_at(pos))
+            .or_else(|| self.text_link_at(pos))
             .or_else(|| self.definition_name_at(pos))
-            .filter(|link| (link.from..link.to).contains(&under))
+            .filter(|link| (link.from..link.to).contains(&pos))
     }
 
     /// 在源代码中跳到锚点 `anchor` 对应的标题行，返回是否找到；锚点的算法同预览。

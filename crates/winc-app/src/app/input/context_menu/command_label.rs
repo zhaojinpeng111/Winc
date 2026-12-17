@@ -116,6 +116,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::LspRename => t!("cmd-lsp-rename"),
         MenuCommand::LatexRunRc => t!("latex-rc-run"),
         MenuCommand::ClearRecent => t!("menu-clear-recent"),
+        MenuCommand::ImportKeymapFile => t!("settings-keys-import-file"),
         MenuCommand::RemoveRecentFolder(_)
         | MenuCommand::OpenRecent(_)
         | MenuCommand::ImportKeymap(_)
@@ -125,6 +126,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         | MenuCommand::RunSelect(_)
         | MenuCommand::NewTerminalShell(_)
         | MenuCommand::NewEditorTerminalShell(_)
+        | MenuCommand::OpenRecentFile(_)
+        | MenuCommand::PickSearchHistory(_)
         | MenuCommand::DefaultShell(Some(_))
         | MenuCommand::Zoom(_)
         | MenuCommand::TerminalDock
@@ -152,6 +155,10 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::RightClick(i) => winc_config::TerminalRightClick::ALL
             .get(i)
             .map_or("", |&choice| crate::layout::right_click_label(choice)),
+        MenuCommand::TerminalTheme(i) => winc_config::ThemeChoice::ALL
+            .get(i)
+            .map_or("", |&choice| crate::layout::terminal_theme_label(choice)),
+        MenuCommand::OutlineItem(_) | MenuCommand::OutlineEmpty => "",
         MenuCommand::NewWorktree => t!("menu-new-worktree"),
         MenuCommand::LocationThisWindow => t!("git-location-this-window"),
         MenuCommand::LocationNewWindow => t!("git-location-new-window"),
@@ -176,6 +183,12 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::GitOpenFile => t!("menu-git-open-file"),
         MenuCommand::GitRollbackFile => t!("menu-git-roll-back"),
         MenuCommand::GitStashFiles => t!("menu-git-stash-files"),
+        MenuCommand::CommitChangelistNew => t!("git-changelist-new"),
+        MenuCommand::CommitChangelistRename => t!("git-changelist-rename"),
+        MenuCommand::CommitChangelistDelete => t!("git-changelist-delete"),
+        MenuCommand::CommitChangelistSetActive => t!("git-changelist-set-active"),
+        MenuCommand::CommitChangelistMove(None) => t!("git-commit-group-changes"),
+        MenuCommand::CommitChangelistMove(Some(_)) => "",
         MenuCommand::GitIgnore(_, kind) => kind.label(),
         MenuCommand::DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
         MenuCommand::DiffCopyToRight => t!("cmd-diff-copy-to-right"),
@@ -206,7 +219,9 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::LogCopyOid => t!("menu-log-copy-oid"),
         MenuCommand::LogCopyShortOid => t!("menu-log-copy-short-oid"),
         MenuCommand::LogGoTo => t!("menu-log-go-to"),
+        MenuCommand::LogCompareWorktree => t!("menu-log-compare-worktree"),
         MenuCommand::LogCompareRevision => t!("menu-log-compare-revision"),
+        MenuCommand::LogShowRefs => t!("menu-log-show-refs"),
         MenuCommand::LogShowInLog => t!("menu-log-show-in-log"),
         MenuCommand::LogCopyMessage => t!("menu-log-copy-message"),
         MenuCommand::LogCopyPatch => t!("menu-log-copy-patch"),
@@ -257,6 +272,9 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::TerminalMaximize => t!("menu-terminal-maximize"),
         MenuCommand::NewTerminal => t!("cmd-new-terminal"),
         MenuCommand::NewUntitled => t!("cmd-new-file"),
+        MenuCommand::OpenFile => t!("cmd-open-file"),
+        MenuCommand::ClearSearchHistory => t!("workspace-find-history-clear"),
+        MenuCommand::EmptySearchHistory => t!("workspace-find-history-empty"),
         MenuCommand::NewEditorTerminal => t!("cmd-new-terminal"),
         MenuCommand::SplitTerminal => t!("cmd-split-terminal"),
         MenuCommand::MoveTerminalRight => t!("menu-terminal-move-right"),
@@ -274,6 +292,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::ReplaceResult(true) => t!("cmd-replace-all"),
         MenuCommand::ReplaceResult(false) => t!("cmd-replace"),
         MenuCommand::DismissResult => t!("menu-search-dismiss"),
+        MenuCommand::CopyAllSearchResults => t!("workspace-search-tool-copy-all"),
+        MenuCommand::OpenSearchInEditor => t!("workspace-search-tool-open-in-editor"),
         MenuCommand::Table(op) => match op {
             "row-above" => t!("menu-table-insert-row-above"),
             "row" => t!("menu-table-insert-row-below"),
@@ -295,7 +315,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::LogPathOther => t!("menu-log-other-path"),
         MenuCommand::LogAuthorMe => t!("menu-log-author-me"),
         MenuCommand::LogColumn(column) => column.label(),
-        MenuCommand::LogSince(_) | MenuCommand::LogPath(_) => "",
+        MenuCommand::LogFirstParent => t!("git-log-first-parent"),
+        MenuCommand::LogRepo(_) | MenuCommand::LogSince(_) | MenuCommand::LogPath(_) => "",
         MenuCommand::LogAuthor(_) | MenuCommand::FormRemote(_) => "",
         MenuCommand::GitAbort => t!("git-operation-abort"),
         MenuCommand::GitBranch(op, _) => op.label(),
@@ -404,7 +425,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::PortRetry(_) => t!("workspace-port-retry"),
         MenuCommand::PortForget(_) => t!("workspace-port-forget"),
         MenuCommand::GoToDefinition => t!("cmd-go-to-definition"),
-        MenuCommand::GoToImplementation => t!("cmd-go-to-implementation"),
+        MenuCommand::LspNavigate(kind) => navigation_action(kind).title(),
         MenuCommand::OpenLink => t!("cmd-open-link"),
         MenuCommand::FindReferences => t!("cmd-find-references"),
         MenuCommand::AddBookmark => t!("menu-add-bookmark"),
@@ -417,6 +438,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         }
         MenuCommand::CompareWithSaved => t!("menu-compare-with-saved"),
         MenuCommand::CompareWithBranch => t!("menu-compare-with-branch"),
+        MenuCommand::CompareWithPrevious => t!("menu-compare-with-previous"),
         MenuCommand::CompareWithActive => t!("menu-compare-with-active-tab"),
         MenuCommand::FormatSelection => t!("cmd-format-selection"),
         MenuCommand::Fix => t!("cmd-fix"),

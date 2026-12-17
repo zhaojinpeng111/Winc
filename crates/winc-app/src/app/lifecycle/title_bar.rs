@@ -108,6 +108,10 @@ impl App {
         self.window.controls =
             !cfg!(target_os = "macos") && self.config.ui_native_title_bar != Some(true);
         if let Some(window) = &self.window.handle {
+            #[cfg(windows)]
+            if let Some(input) = &self.touch.window_input {
+                input.set_custom_chrome(self.window.controls);
+            }
             window.set_decorations(!self.window.controls);
             #[cfg(windows)]
             crate::windows::keep_shadow(
@@ -125,7 +129,11 @@ impl App {
     /// 不由应用绘制标题栏或窗口全屏时为空矩形。Windows 上贴窗口右上角；其它平台缩进并垂直居中。
     pub(in crate::app) fn place_window_controls(&mut self) {
         let window = self.layout.window;
-        let (inset, top, height) = self.controls_placement();
+        let (inset, mut top, height) = self.controls_placement();
+        // 独立设置窗口：按设置顶栏高度垂直居中（上游），高度仍用本平台的按钮高度。
+        if self.is_settings_window() {
+            top = window.y + (crate::theme::SETTINGS_HEADER - height) / 2.0;
+        }
         // 一组按钮的矩形：`x` 是这一组最左边一个按钮的左边缘。
         let group = |controls: &[WindowControl], x: f32| {
             Rect::new(x, top, controls_width(controls.len()), height)
@@ -179,12 +187,32 @@ impl App {
         }
     }
 
+    /// 本窗口红绿灯右端距窗口左边缘的距离（逻辑像素）。
+    ///
+    /// 红绿灯尚未摆放时（窗口创建之前、测试中）取默认值 [`TRAFFIC_LIGHTS_END`]，窗口全屏时为
+    /// 0。
+    ///
+    /// [`TRAFFIC_LIGHTS_END`]: crate::theme::TRAFFIC_LIGHTS_END
+    fn traffic_lights_end(&self) -> f32 {
+        #[cfg(target_os = "macos")]
+        if let Some(lights) = &self.link.traffic_lights {
+            return lights.end();
+        }
+        crate::theme::TRAFFIC_LIGHTS_END
+    }
+
+    /// 顶栏左端的窗口按钮（红绿灯或应用绘制的窗口按钮）的右端距窗口左边缘的距离（逻辑像素），
+    /// 没有时为 0。只取决于本窗口的状态，`Layout::compute` 据此让出侧栏开关和标签的位置。
+    pub(in crate::app) fn left_end(&self) -> f32 {
+        self.traffic_lights_end().max(self.left_controls_end())
+    }
+
     /// 本窗口侧栏的最小宽度：左端有窗口按钮时比 [`MIN_PANEL_WIDTH`] 宽，见
     /// [`crate::layout::min_panel_width`]。
     pub(in crate::app) fn min_panel_width(&self) -> f32 {
         crate::layout::min_panel_width(
             crate::theme::island_margin(self.display_mode()),
-            self.left_controls_end(),
+            self.left_end(),
         )
     }
 
@@ -311,6 +339,8 @@ impl App {
             WindowControl::Minimize => {
                 if let Some(window) = &self.window.handle {
                     window.set_minimized(true);
+                    #[cfg(target_os = "linux")]
+                    self.stop_gifs();
                 }
             }
             WindowControl::Maximize => self.toggle_maximized(),

@@ -74,7 +74,13 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     };
     let plan = app.form_plan(dialog);
     let hover = dialog.hover;
-    let (copy, new_window, checkout) = (dialog.copy, dialog.new_window, dialog.checkout);
+    let (copy, new_window, checkout, track) = (
+        dialog.copy,
+        dialog.new_window,
+        dialog.checkout,
+        dialog.track,
+    );
+    let remote_base = app.branch_remote_base(dialog).map(str::to_owned);
     let (running, error, focus) = (dialog.running.is_some(), dialog.error.clone(), dialog.focus);
     let empty = dialog.name.text().trim().is_empty();
     // 推送、拉取对话框：当前分支、会送出或带来的提交的标题和提交数。
@@ -128,7 +134,6 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         | FormKind::GoToRevision
         | FormKind::CompareRevision { .. }
         | FormKind::RenameGroup(_)
-        | FormKind::RenameFile(_)
         | FormKind::LogPath
         | FormKind::AddRepository => {
             return draw_question(app, frame, layout);
@@ -209,9 +214,22 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
             (DialogPart::NewWindow, true) => (t!("common-dont-ask"), new_window),
             (DialogPart::Copy, false) => (t!("common-dialog-copy-ignored"), copy),
             (DialogPart::NewWindow, false) => (t!("common-dialog-open-in-new-window"), new_window),
+            (DialogPart::Track, _) => (t!("common-dialog-track-remote"), track),
             _ => (t!("common-dialog-checkout-after-create"), checkout),
         };
         let end = draw_check_option(app, frame, row, text, on);
+        if part == DialogPart::Track
+            && let Some(upstream) = remote_base.as_deref()
+        {
+            let hint = if track {
+                t!("common-dialog-upstream-hint", upstream = upstream)
+            } else {
+                t!("common-dialog-no-upstream-hint").to_owned()
+            };
+            let room = (row.right() - end - 8.0).max(0.0);
+            let hint = ellipsize(frame, &hint, app.fonts.ui_small, room);
+            ui_text_small(frame, app, end + 8.0, row, &hint, p.text_dim, card);
+        }
         if part == DialogPart::Copy && push.is_some() {
             // 名称后面淡淡地说明：推送的是本地的全部标签，变基把本地提交放到拉取的提交之后。
             let hint = match pull {
@@ -842,16 +860,20 @@ fn draw_clone(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         t!("common-dialog-location"),
     ];
     for (rect, text) in layout.labels.iter().zip(labels) {
-        let w = frame.measure(Font::ui(app.fonts.ui), text);
-        ui_text(
-            frame,
-            app,
-            rect.right() - w,
-            *rect,
-            text,
-            p.text_muted,
-            card,
-        );
+        if plugin_git {
+            ui_text_small(frame, app, rect.x, *rect, text, p.text_muted, card);
+        } else {
+            let w = frame.measure(Font::ui(app.fonts.ui), text);
+            ui_text(
+                frame,
+                app,
+                rect.right() - w,
+                *rect,
+                text,
+                p.text_muted,
+                card,
+            );
+        }
     }
     draw_field(
         app,
@@ -896,14 +918,40 @@ fn draw_clone(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
             let fraction = f32::from(percent) / 100.0;
             draw_progress_button(app, frame, layout.confirm, &text, fraction);
         }
+        None if running && !new_plugin => {
+            let confirm = t!("git-clone-running");
+            frame.rounded(layout.confirm, RADIUS_ROW, p.accent.alpha(0.12));
+            let tw = frame.measure(Font::ui(app.fonts.ui), confirm);
+            let total = 18.0 + tw;
+            let start = (center(layout.confirm).0 - total / 2.0).max(layout.confirm.x + 8.0);
+            icons::refresh_turned(
+                frame,
+                (start + 6.0, center(layout.confirm).1),
+                icons::spin_turn(),
+                p.accent,
+                layout.confirm,
+            );
+            ui_text(
+                frame,
+                app,
+                start + 18.0,
+                layout.confirm,
+                confirm,
+                p.accent,
+                layout.confirm,
+            );
+        }
         None => {
-            let confirm = if running && !new_plugin {
-                t!("git-clone-running")
-            } else {
-                plan.confirm
-            };
             let enabled = plan.enabled && !running;
-            draw_action(app, frame, layout.confirm, confirm, true, enabled, hover);
+            draw_action(
+                app,
+                frame,
+                layout.confirm,
+                plan.confirm,
+                true,
+                enabled,
+                hover,
+            );
         }
     }
     if let Some(error) = error {

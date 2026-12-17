@@ -23,10 +23,23 @@ pub(in crate::app) fn prepare_log_file(
     git: &Git,
     source: &LogDiffSource,
     file: usize,
+    indent_heuristic: bool,
 ) -> Result<Prepared, String> {
     let (old, new) = source.revs(file);
     let file = &source.files[file];
-    let view = commit_diff(git, &source.root, old, new, file)?;
+    if source.worktree {
+        let from = file.from.as_deref().unwrap_or(&file.path);
+        let view = local_diff(
+            git,
+            &source.root,
+            old.unwrap_or_default(),
+            from,
+            &file.path,
+            indent_heuristic,
+        )?;
+        return Ok(Prepared::Diff(Box::new(view)));
+    }
+    let view = commit_diff(git, &source.root, old, new, file, indent_heuristic)?;
     Ok(match merge_review(git, source, file) {
         Some(review) => Prepared::Review(Box::new(view), Box::new(review)),
         None => Prepared::Diff(Box::new(view)),
@@ -116,6 +129,7 @@ pub(in crate::app) fn commit_diff(
     old_rev: Option<&str>,
     new_rev: &str,
     file: &CommitFile,
+    indent_heuristic: bool,
 ) -> Result<DiffView, String> {
     let mut view = Err(t!("git-run-failed").to_owned());
     let files = std::slice::from_ref(file);
@@ -124,6 +138,7 @@ pub(in crate::app) fn commit_diff(
         root,
         (old_rev, new_rev),
         files,
+        indent_heuristic,
         &Cancel::default(),
         |_, v| view = v,
     );
@@ -141,6 +156,7 @@ pub(in crate::app) fn commit_diffs(
     root: &Path,
     (old, new): (Option<&str>, &str),
     files: &[CommitFile],
+    indent_heuristic: bool,
     cancel: &Cancel,
     mut each: impl FnMut(&CommitFile, Result<DiffView, String>),
 ) {
@@ -183,6 +199,7 @@ pub(in crate::app) fn commit_diffs(
                 (old, new),
                 (from, file),
                 (old_text, new_text),
+                indent_heuristic,
             ))
         });
         each(file, view);
@@ -206,6 +223,7 @@ fn revisions_view(
     (old, new): (Option<&str>, &str),
     (from, file): (&Path, &CommitFile),
     (old_text, new_text): (Option<String>, Option<String>),
+    indent_heuristic: bool,
 ) -> DiffView {
     let name = winc_editor::display_name(&file.path);
     let language = winc_syntax::detect(&name);
@@ -229,7 +247,7 @@ fn revisions_view(
     if let Some(rev) = old {
         old_side = old_side.with_blame(blame(rev, from));
     }
-    let mut view = DiffView::new(
+    let mut view = DiffView::new_with(
         old_side,
         DiffSide::new(
             side_title(Some(new), new_text.is_some()),
@@ -239,36 +257,63 @@ fn revisions_view(
         )
         .with_missing(new_text.is_none())
         .with_blame(blame(new, &file.path)),
+        indent_heuristic,
     );
     view.snapshot_path = Some(file.path.clone());
     view
 }
 
-/// 文件 `path` 在版本 `rev` 里与工作区里的并排差异：左边是该版本，右边是磁盘上的内容。
+/// 读取工作区中的文件 `path` 的文字；文件不存在时为 `None`，其余限制同 [`revision_text`]。
+fn optional_worktree_text(path: &Path, name: &str) -> Result<Option<String>, String> {
+    match winc_backend::fs::read(path) {
+        Ok(bytes) => checked_text(&bytes, name).map(Some),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(t!(
+            "git-read-file-failed",
+            name = name,
+            error = e.to_string()
+        )),
+    }
+}
+
+/// 文件 `path` 在版本 `rev` 里（重命名时为 `from`）与工作区里的并排差异：左边是该版本，右边是
+/// 磁盘上的内容（文件存在时可直接编辑）。
 pub(super) fn local_diff(
     git: &Git,
     root: &Path,
     rev: &str,
+    from: &Path,
     path: &Path,
+    indent_heuristic: bool,
 ) -> Result<DiffView, String> {
     let name = winc_editor::display_name(path).into_owned();
-    let old = revision_text(git, (root, rev, path), &name, &Cancel::default())?;
-    let new = worktree_text(path, &name)?;
+    let old = revision_text(git, (root, rev, from), &name, &Cancel::default())?;
+    let new = optional_worktree_text(path, &name)?;
     let language = winc_syntax::detect(&name);
     let old_title = match old {
         Some(_) => short(rev).to_owned(),
         None => t!("git-diff-side-commit-missing", commit = short(rev)),
     };
-    let blame = |rev: Option<&str>| BlameSource {
+    let (new_title, editable) = match &new {
+        Some(_) => (t!("git-diff-side-worktree"), Some(path.to_path_buf())),
+        None => (t!("git-diff-side-worktree-deleted"), None),
+    };
+    let blame = |rev: Option<&str>, blame_path: &Path| BlameSource {
         root: root.to_path_buf(),
-        path: path.to_path_buf(),
+        path: blame_path.to_path_buf(),
         rev: rev.map(str::to_owned),
     };
-    let mut view = DiffView::new(
+    let mut right = DiffSide::new(new_title, new.as_deref().unwrap_or(""), editable, language)
+        .with_missing(new.is_none());
+    if new.is_some() {
+        right = right.with_blame(blame(None, path));
+    }
+    let mut view = DiffView::new_with(
         DiffSide::new(old_title, old.as_deref().unwrap_or(""), None, language)
             .with_missing(old.is_none())
-            .with_blame(blame(Some(rev))),
-        DiffSide::new(t!("git-diff-side-worktree"), &new, None, language).with_blame(blame(None)),
+            .with_blame(blame(Some(rev), from)),
+        right,
+        indent_heuristic,
     );
     view.snapshot_path = Some(path.to_path_buf());
     Ok(view)

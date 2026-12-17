@@ -44,6 +44,16 @@ impl State {
         self.commit_messages.truncate(MAX_COMMIT_MESSAGES);
     }
 
+    /// 把搜索词 `query` 记为最新的一条：相同的旧条目移到最前，超过上限时丢掉最旧的。
+    pub fn remember_search(&mut self, query: &str) {
+        if query.is_empty() {
+            return;
+        }
+        self.search_history.retain(|q| q != query);
+        self.search_history.insert(0, query.to_owned());
+        self.search_history.truncate(MAX_COMMIT_MESSAGES);
+    }
+
     /// 语言菜单开头列出的最近使用的语言数（种）：菜单开头的一小组，不必滚动即可看到。
     pub const RECENT_LANGUAGES: usize = 5;
 
@@ -55,15 +65,44 @@ impl State {
     }
 }
 
+/// 持久保存的语言服务器许可与项目级自动启动例外。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LspState {
+    /// 用户允许自动启动的项目、可执行文件、参数和项目选项摘要（如有）的标识。
+    pub approved: Vec<String>,
+    /// 不再自动启动或询问的项目，不影响正在运行的服务器。
+    pub ignored: Vec<PathBuf>,
+    /// 用户明确停用的项目：停止现有服务器并禁止自动启动，直到用户重新启用。
+    pub disabled: Vec<PathBuf>,
+}
+
+impl LspState {
+    /// 不自动启动或询问的项目，包含已停用的项目。
+    pub fn excluded_roots(&self) -> impl Iterator<Item = &Path> {
+        self.ignored
+            .iter()
+            .chain(&self.disabled)
+            .map(PathBuf::as_path)
+    }
+
+    /// 项目禁止自动启动及启用提示时返回真。
+    #[must_use]
+    pub fn excludes(&self, root: &Path) -> bool {
+        self.excluded_roots().any(|path| path == root)
+    }
+
+    /// 项目被明确停用时返回真。
+    #[must_use]
+    pub fn is_disabled(&self, root: &Path) -> bool {
+        self.disabled.iter().any(|path| path == root)
+    }
+}
+
 /// 由程序维护的运行状态：最近目录、各目录的现场和项目工具选择。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct State {
-    /// 用户启用过的语言服务器，每项是项目根目录、可执行文件和参数组成的标识。
-    ///
-    /// 语言服务器可能运行项目中的代码；只有列在这里的服务器才能不经询问自动启动。
-    pub lsp_approved: Vec<String>,
-    /// 已关闭语言服务器启用提示的项目根目录。
-    pub lsp_ignored: Vec<PathBuf>,
+    /// 启动时读取的语言服务器许可。
+    pub lsp: LspState,
     /// 最近打开的目录，最新的在前，不重复。
     pub recent: Vec<PathBuf>,
     /// 最近打开的文件，最新的在前，不重复；所有窗口共用。
@@ -115,6 +154,8 @@ pub struct State {
     /// 提交过的信息，最新的在前，最多 `MAX_COMMIT_MESSAGES` 条。提交信息框里按 `↑` 翻阅，
     /// 提交按钮的菜单里列出最近的几条；所有窗口和仓库共用，下次启动沿用。
     pub commit_messages: Vec<String>,
+    /// 最近使用过的搜索词（最新的在前），查找条与全局搜索共用，重启后保留。
+    pub search_history: Vec<String>,
     /// 提交前检查这次新增的内容里有没有 TODO、FIXME，有时先确认。所有窗口和仓库共用。
     pub commit_check_todo: bool,
     /// 提交前用格式化工具整理要提交的文件。所有窗口和仓库共用。
@@ -125,11 +166,19 @@ pub struct State {
     ///
     /// 在提交按钮的菜单中逐个仓库打开；所有窗口共用，下次启动沿用。
     pub sign_off_repos: Vec<PathBuf>,
+    /// 各仓库收藏的 Git 分支：键为仓库根目录，值为 `(是否远程, 分支名)` 列表；所有窗口共用，
+    /// 下次启动沿用。
+    pub favorite_branches: BTreeMap<PathBuf, Vec<(bool, String)>>,
+    /// 各仓库的自定义本地变更列表与勾选式提交下的勾选状态；键为仓库根目录，仅保存在本机。
+    pub changelists: BTreeMap<PathBuf, RepoChangelists>,
     /// PDF 预览是否隐藏页面缩略图栏；默认显示。所有窗口共用，下次启动沿用。
     pub pdf_thumbnails_hidden: bool,
     /// Markdown 预览左侧的标题列表是否钉住、一直展开；默认只在鼠标停留时展开。所有窗口共用，
     /// 下次启动沿用。
     pub markdown_toc_pinned: bool,
+    /// Markdown 预览与实时编辑的代码块是否关闭自动换行、改为横向滚动；默认开启自动换行。
+    /// 所有窗口共用，下次启动沿用。
+    pub markdown_code_nowrap: bool,
     /// 用户最近选择的语言（语言的标识），最近的在前，至多 [`State::RECENT_LANGUAGES`] 种。
     pub recent_languages: Vec<String>,
     /// 侧栏宽度（逻辑像素）；`None` 表示没有调整过。所有视图、窗口和仓库共用，下次启动沿用。
@@ -140,6 +189,8 @@ pub struct State {
     pub preview_modes: BTreeMap<String, String>,
     /// 上次关闭的窗口的大小和位置；没有记录时为 `None`。
     pub window: Option<WindowFrame>,
+    /// 上次关闭的独立设置窗口的大小和位置；没有记录时为 `None`。
+    pub settings_window: Option<WindowFrame>,
     /// 上次运行的程序的版本号（如 `0.1.626`）；没有记录时为 `None`。启动时与当前版本比较，
     /// 得知这是否为更新之后的第一次启动。
     pub version: Option<String>,
@@ -264,6 +315,10 @@ pub struct Session {
     pub readonly_all: bool,
     /// 侧栏是否收起；没有记录过的目录为 `false`，打开时显示文件树。
     pub sidebar_hidden: bool,
+    /// 左侧文件树下方的大纲是否展开；没有记录过的目录为 `false`。
+    pub outline_open: bool,
+    /// 左侧大纲展开时的高度（逻辑像素）；0 表示默认值。
+    pub outline_height: f32,
     /// 开着这个目录的窗口关闭时的大小和位置；没有记录时用 [`State::window`]。
     pub window: Option<WindowFrame>,
     /// 编辑区拆分成的窗格；没有拆分时为 `None`。
@@ -493,7 +548,7 @@ impl State {
             vim_searches,
             ..State::default()
         };
-        state.lsp_approved = root
+        state.lsp.approved = root
             .get("lspApproved")
             .and_then(Json::as_array)
             .unwrap_or_default()
@@ -501,14 +556,17 @@ impl State {
             .filter_map(Json::as_str)
             .map(str::to_owned)
             .collect();
-        state.lsp_ignored = root
-            .get("lspIgnored")
-            .and_then(Json::as_array)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(Json::as_str)
-            .map(PathBuf::from)
-            .collect();
+        let project_paths = |key| {
+            root.get(key)
+                .and_then(Json::as_array)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(Json::as_str)
+                .map(PathBuf::from)
+                .collect()
+        };
+        state.lsp.ignored = project_paths("lspIgnored");
+        state.lsp.disabled = project_paths("lspDisabled");
         // 目录的现场：没有记目录的不认。
         let folder_session = |value: &Json, earlier: &mut Vec<_>| {
             let folder = value.get("folder")?.as_str().filter(|f| !f.is_empty())?;
@@ -561,6 +619,14 @@ impl State {
             .take(MAX_COMMIT_MESSAGES)
             .map(str::to_owned)
             .collect();
+        state.search_history = (root.get("searchHistory").and_then(Json::as_array))
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Json::as_str)
+            .filter(|q| !q.is_empty())
+            .take(MAX_COMMIT_MESSAGES)
+            .map(str::to_owned)
+            .collect();
         state.commit_check_todo = root.get("commitCheckTodo").and_then(Json::as_bool) == Some(true);
         state.commit_reformat = root.get("commitReformat").and_then(Json::as_bool) == Some(true);
         state.commit_fix = root.get("commitFix").and_then(Json::as_bool) == Some(true);
@@ -570,6 +636,8 @@ impl State {
             .unwrap_or(false);
         state.markdown_toc_pinned =
             root.get("markdownTocPinned").and_then(Json::as_bool) == Some(true);
+        state.markdown_code_nowrap =
+            root.get("markdownCodeNowrap").and_then(Json::as_bool) == Some(true);
         state.vim_keys_noticed = root.get("vimKeysNoticed").and_then(Json::as_bool) == Some(true);
         state.recent_languages = (root.get("recentLanguages").and_then(Json::as_array))
             .unwrap_or_default()
@@ -590,6 +658,10 @@ impl State {
             .get("window")
             .and_then(Json::as_object)
             .and_then(window_frame);
+        state.settings_window = root
+            .get("settingsWindow")
+            .and_then(Json::as_object)
+            .and_then(window_frame);
         state.setup_pending = root.get("setupPending").and_then(Json::as_bool) == Some(true);
         state.version = root
             .get("version")
@@ -607,6 +679,8 @@ impl State {
                 state.sign_off_repos.push(path);
             }
         }
+        state.favorite_branches = favorite_branches(root.get("favoriteBranches"));
+        state.changelists = changelists::read_changelists(root.get("changelists"));
 
         // 旧格式只记单个 `session`，即上次退出时的目录。
         if let Some(old) =
@@ -688,11 +762,12 @@ impl State {
             Json::Array(self.recent.iter().map(path).collect()),
         )];
 
-        if !self.lsp_approved.is_empty() {
+        if !self.lsp.approved.is_empty() {
             fields.push((
                 "lspApproved",
                 Json::Array(
-                    self.lsp_approved
+                    self.lsp
+                        .approved
                         .iter()
                         .cloned()
                         .map(Json::String)
@@ -700,11 +775,13 @@ impl State {
                 ),
             ));
         }
-        if !self.lsp_ignored.is_empty() {
-            fields.push((
-                "lspIgnored",
-                Json::Array(self.lsp_ignored.iter().map(path).collect()),
-            ));
+        for (key, roots) in [
+            ("lspIgnored", &self.lsp.ignored),
+            ("lspDisabled", &self.lsp.disabled),
+        ] {
+            if !roots.is_empty() {
+                fields.push((key, Json::Array(roots.iter().map(path).collect())));
+            }
         }
         if !self.recent_files.is_empty() {
             let files = self.recent_files.iter().map(path).collect();
@@ -736,6 +813,27 @@ impl State {
                 Json::Array(self.sign_off_repos.iter().map(path).collect()),
             ));
         }
+        if !self.favorite_branches.is_empty() {
+            let repos: BTreeMap<String, Json> = (self.favorite_branches.iter())
+                .filter(|(_, items)| !items.is_empty())
+                .map(|(repo, items)| {
+                    let entries = items
+                        .iter()
+                        .map(|(remote, name)| {
+                            let prefix = if *remote { "remote:" } else { "local:" };
+                            Json::String(format!("{prefix}{name}"))
+                        })
+                        .collect();
+                    (repo.to_string_lossy().into_owned(), Json::Array(entries))
+                })
+                .collect();
+            if !repos.is_empty() {
+                fields.push(("favoriteBranches", Json::Object(repos)));
+            }
+        }
+        if let Some(json) = changelists::changelists_json(&self.changelists) {
+            fields.push(("changelists", json));
+        }
         if let Some(all) = self.commit_all_repositories {
             fields.push(("commitAllRepositories", Json::Bool(all)));
         }
@@ -762,6 +860,10 @@ impl State {
             let messages = self.commit_messages.iter().map(|m| Json::String(m.clone()));
             fields.push(("commitMessages", Json::Array(messages.collect())));
         }
+        if !self.search_history.is_empty() {
+            let queries = self.search_history.iter().map(|q| Json::String(q.clone()));
+            fields.push(("searchHistory", Json::Array(queries.collect())));
+        }
         if self.commit_check_todo {
             fields.push(("commitCheckTodo", Json::Bool(true)));
         }
@@ -776,6 +878,9 @@ impl State {
         }
         if self.markdown_toc_pinned {
             fields.push(("markdownTocPinned", Json::Bool(true)));
+        }
+        if self.markdown_code_nowrap {
+            fields.push(("markdownCodeNowrap", Json::Bool(true)));
         }
         if self.vim_keys_noticed {
             fields.push(("vimKeysNoticed", Json::Bool(true)));
@@ -803,6 +908,9 @@ impl State {
         }
         if let Some(frame) = &self.window {
             fields.push(("window", window_json(frame)));
+        }
+        if let Some(frame) = &self.settings_window {
+            fields.push(("settingsWindow", window_json(frame)));
         }
 
         let badges = self.badges.iter().map(|(folder, color)| {
@@ -1025,6 +1133,21 @@ impl State {
             .iter()
             .find(|(p, _)| p == root)
             .map(|&(_, fingerprint)| fingerprint)
+    }
+
+    /// 返回所有已信任的 Git 仓库（路径与配置指纹），最近信任的在前。
+    pub fn trusted_repos(&self) -> &[(PathBuf, u64)] {
+        &self.trusted_repos
+    }
+
+    /// 撤销对 Git 仓库 `root` 的信任。
+    pub fn untrust_repo(&mut self, root: &Path) {
+        self.trusted_repos.retain(|(p, _)| p != root);
+    }
+
+    /// 清除全部已信任的 Git 仓库。
+    pub fn clear_trusted_repos(&mut self) {
+        self.trusted_repos.clear();
     }
 
     /// 记下用户信任了指纹为 `fingerprint` 的 Git 仓库 `root` 配置，移到最前面。
@@ -1345,7 +1468,39 @@ fn window_json(frame: &WindowFrame) -> Json {
     Json::object(window)
 }
 
-/// 从 `state.json` 的 `window` 一节读出窗口的大小和位置；缺项或者数值不合理时为 `None`。
+/// 读取 `favoriteBranches`：每个仓库根目录对应一个字符串数组（`"local:<name>"` 或 `"remote:<name>"`）。
+fn favorite_branches(json: Option<&Json>) -> BTreeMap<PathBuf, Vec<(bool, String)>> {
+    let Some(Json::Object(repos)) = json else {
+        return BTreeMap::new();
+    };
+    repos
+        .iter()
+        .filter_map(|(repo, value)| {
+            let items = value.as_array()?;
+            let mut entries = Vec::new();
+            for item in items {
+                let Some(text) = item.as_str() else {
+                    continue;
+                };
+                let parsed = if let Some(name) = text.strip_prefix("remote:") {
+                    Some((true, name))
+                } else {
+                    text.strip_prefix("local:").map(|name| (false, name))
+                };
+                if let Some((remote, name)) = parsed
+                    && !name.is_empty()
+                {
+                    let key = (remote, name.to_owned());
+                    if !entries.contains(&key) {
+                        entries.push(key);
+                    }
+                }
+            }
+            (!repo.is_empty() && !entries.is_empty()).then(|| (PathBuf::from(repo), entries))
+        })
+        .collect()
+}
+
 /// 读取 `previewMode`：对象按种类取各自的方式，字符串用于全部种类。
 fn preview_modes(json: Option<&Json>) -> BTreeMap<String, String> {
     const KINDS: [&str; 5] = ["markdown", "svg", "table", "latex", "mermaid"];
@@ -1380,6 +1535,7 @@ fn window_frame(json: &std::collections::BTreeMap<String, Json>) -> Option<Windo
 }
 
 mod aux_layout;
+mod changelists;
 mod chosen;
 mod places;
 mod plugin_inputs;
@@ -1392,6 +1548,7 @@ mod session;
 mod terminal;
 pub mod writer;
 pub use aux_layout::{AuxKind, AuxPanel, AuxSearch, AuxSession};
+pub use changelists::{Changelist, ChangelistNameError, RepoChangelists};
 pub use places::{FilePlace, MAX_PLACES};
 use places::{read_file_places, write_file_places};
 pub use plugin_inputs::MAX_PLUGIN_INPUT_PROJECTS;

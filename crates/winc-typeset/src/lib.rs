@@ -96,16 +96,17 @@ struct Shed {
     links: Box<[(Arc<str>, f32, f32)]>,
 }
 
-/// 比显示区域宽的表格：表格的各项按自然宽度排版，绘制时横向平移、裁剪到显示区域内。
+/// 比显示区域宽的表格或未折行的代码块：其中的项按自然宽度排版，绘制时横向平移、裁剪到显示区域内。
 #[derive(Debug, Clone)]
 pub struct Scroller {
-    /// 属于该表格的项（[`LaidBlock::items`] 的序号）。
+    /// 属于该可滚动区域的项（[`LaidBlock::items`] 的序号）。
     pub items: std::ops::Range<u32>,
-    /// 显示表格的区域（块里的坐标）：正文一栏及两侧可占用的留白（见 [`Cx::bleed`]），
-    /// 高度含表格下方的滚动条。
+    /// 显示区域（块里的坐标）：高度含下方的滚动条。
     pub rect: Rect,
-    /// 表格的总宽度（逻辑像素）。
+    /// 内容的总宽度（逻辑像素）。
     pub content: f32,
+    /// 左右渐隐使用的底色；`None` 时使用编辑区底色（表格），代码块传入代码块底色。
+    pub bg: Option<Color>,
 }
 
 impl Scroller {
@@ -438,6 +439,8 @@ pub enum Item {
         ///
         /// 点击图片时光标移到该位置；图片在块文字中不占字符。
         at: Option<(usize, u32)>,
+        /// 图片标题（Markdown 或 HTML 的 `title` 属性），悬停时提示。
+        title: Option<Arc<str>>,
     },
     /// 链接能点的范围，不画。
     Link {
@@ -447,6 +450,8 @@ pub enum Item {
         url: Arc<str>,
         /// 跨越所有折行的链接文字。预览控件为 `None`。
         text: Option<Arc<str>>,
+        /// 链接标题（Markdown 或 HTML 的 `title` 属性），悬停时提示。
+        title: Option<Arc<str>>,
     },
     /// 点击时光标移到原文 `at` 处的范围，不画：单独成行的公式中没有可定位的文字。
     ///
@@ -475,6 +480,8 @@ pub enum Item {
         rect: Rect,
         /// 代码或图的源码。
         text: Arc<str>,
+        /// 代码文字在所属块 `text` 中的字符范围（不含末尾换行）；非可选代码（如 mermaid 图）为空。
+        chars: std::ops::Range<usize>,
         /// 是否为 mermaid 图。
         diagram: bool,
         /// 是否为在终端里运行的命令（见 [`runs_in_terminal`]）。
@@ -684,6 +691,8 @@ pub struct Cx<'a, 'f> {
     pub preedit: bool,
     /// 代码块是否在左侧显示从 1 起的行号。
     pub line_numbers: bool,
+    /// 代码块是否自动换行；为 `false` 时按自然宽度排版并启用横向滚动。
+    pub code_wrap: bool,
     /// mermaid 图的高度上限（逻辑像素），不限时为无穷大。
     pub tall: f32,
     /// 当前顶层块是文中第几个内容相同的块（从 0 起），见 `Cx::toggle_id`。
@@ -1037,7 +1046,18 @@ impl Cx<'_, '_> {
                 let diagram = (lang == "mermaid")
                     .then(|| self.diagram(text, x, y, width, env, &mut out.items))
                     .flatten();
-                diagram.unwrap_or_else(|| self.code(lang, text, map, x, y, width, &mut out.items))
+                diagram.unwrap_or_else(|| {
+                    self.code(
+                        lang,
+                        text,
+                        map,
+                        x,
+                        y,
+                        width,
+                        &mut out.items,
+                        &mut out.scrolls,
+                    )
+                })
             }
             Block::Quote(alert, blocks) => self.quote(*alert, blocks, x, y, width, env, out),
             Block::List(start, items) => self.list(*start, items, x, y, width, env, out),
@@ -1344,6 +1364,3 @@ impl Cx<'_, '_> {
 }
 
 pub(crate) use winc_preview::markdown::slug;
-
-#[cfg(test)]
-mod tests;

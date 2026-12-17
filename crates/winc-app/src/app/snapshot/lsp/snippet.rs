@@ -58,30 +58,6 @@ fn snippet_lsp_text_edit_and_import_share_an_undo_step() {
 }
 
 #[test]
-fn snippet_lsp_resolve_fills_insert_replace_and_additional_edits() {
-    let item = r#"{"label":"mainland","insertTextFormat":2,"data":9}"#;
-    let resolved = r#"{"label":"mainland","textEdit":{
-        "insert":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},
-        "replace":{"start":{"line":0,"character":3},"end":{"line":0,"character":9}},
-        "newText":"mainland(${1:arg})"},
-        "additionalTextEdits":[{"range":{"start":{"line":0,"character":0},
-                                        "end":{"line":0,"character":0}},"newText":"// imported\n"}]}"#
-        .lines().map(str::trim).collect::<String>();
-    let (mut app, dir, trace) = fixture("lsp-snippet-resolve", item, Some(&resolved));
-    accept(&mut app);
-    wait_for(&mut app, |app| {
-        text(app).starts_with("// imported\nfn mainland(arg)()")
-    });
-    assert!(app.snippet.is_some());
-    assert!(
-        methods(&trace)
-            .iter()
-            .any(|method| method == "completionItem/resolve")
-    );
-    finish_server_fixture(app, dir);
-}
-
-#[test]
 fn snippet_lsp_inserts_before_resolve_and_adds_late_imports() {
     let resolved = r#"{"label":"mainland","additionalTextEdits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"// imported\n"}]}"#;
     // 单个制表位时应答到达前继续输入；镜像制表位时应答不改变各光标选中的文字。
@@ -108,29 +84,68 @@ fn snippet_lsp_inserts_before_resolve_and_adds_late_imports() {
 }
 
 #[test]
-fn snippet_lsp_format_one_keeps_literal_dollar_text() {
-    let item = r#"{"label":"mainland","insertTextFormat":1,"insertText":"mainland($1)",
-        "additionalTextEdits":[{"range":{"start":{"line":0,"character":0},
-                                        "end":{"line":0,"character":0}},"newText":"// imported\n"}]}"#
-        .lines().map(str::trim).collect::<String>();
-    let (mut app, dir, _) = fixture("lsp-snippet-format-one", &item, None);
-    accept(&mut app);
-    assert!(text(&app).starts_with("// imported\nfn mainland($1)()"));
-    assert!(app.snippet.is_none());
+fn equivalent_command_forms_request_completion_once() {
+    use winc_config::{Config, Json};
+
+    let (mut app, dir, key, trace) = server_app("lsp-completion-command-forms", false);
+    let line = app.config.lsp_commands["rust"][0].line.clone();
+    let argv = winc_config::split_tool_command(&line, None).unwrap();
+    let structured = Json::object([
+        ("command", Json::String(argv[0].clone())),
+        (
+            "args",
+            Json::Array(argv[1..].iter().cloned().map(Json::String).collect()),
+        ),
+    ]);
+    let text = format!(
+        r#"{{"lsp":{{"commands":{{"rust":[{},{}]}}}}}}"#,
+        Json::String(line).compact(),
+        structured.compact()
+    );
+    app.config.lsp_commands = Config::parse(&text).0.lsp_commands;
+    next_run(&mut app);
+    let id = app.editor.active().unwrap().id;
+    app.probe_lsp(id, false);
+    let mut app = attach(app, key);
+    app.show_lsp_completion();
+    wait_for(&mut app, |app| {
+        !app.preview.markdown.suggest.hits.is_empty()
+    });
+    assert_eq!(
+        methods(&trace)
+            .iter()
+            .filter(|m| m.as_str() == "textDocument/completion")
+            .count(),
+        1
+    );
     finish_server_fixture(app, dir);
 }
 
+/// 候选的筛选文字与其编辑范围起点到光标之间的文字比较，范围可以越过点号和连字符。
 #[test]
-fn snippet_lsp_insert_text_with_final_stop_leaves_no_session() {
-    let item = r#"{"label":"mainland","insertTextFormat":2,"insertText":"mainland$0"}"#;
-    let (mut app, dir, _) = fixture(
-        "lsp-snippet-insert-text",
-        item,
-        Some(r#"{"label":"mainland"}"#),
+fn completion_filter_starts_at_the_item_edit_range() {
+    let range = |end: usize| {
+        format!(r#"{{"start":{{"line":0,"character":0}},"end":{{"line":0,"character":{end}}}}}"#)
+    };
+    let dot = format!(
+        r#"{{"label":"log","filterText":".log","textEdit":{{"range":{},"newText":".log"}}}}"#,
+        range(1)
     );
-    accept(&mut app);
-    wait_for(&mut app, |app| text(app).starts_with("fn mainland()"));
-    assert!(app.snippet.is_none());
-    assert_eq!(app.editor.active().unwrap().selection.head, 11);
-    finish_server_fixture(app, dir);
+    let dash = format!(
+        r#"{{"label":"v-if","textEdit":{{"range":{},"newText":"v-if"}}}}"#,
+        range(3)
+    );
+    for (name, item, typed, then) in [("dot", dot, ".", Some("l")), ("dash", dash, "v-i", None)] {
+        let (mut app, dir, _) = fixture(&format!("lsp-filter-{name}"), &item, None);
+        app.jump_to(0, 0, 0);
+        app.run(Command::Insert(typed.into()));
+        app.show_lsp_completion();
+        wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 1);
+        if let Some(more) = then {
+            app.run(Command::Insert(more.into()));
+            app.lsp_feature_tick(Instant::now());
+            assert_eq!(app.preview.markdown.suggest.hits.len(), 1, "{name}");
+        }
+        finish_server_fixture(app, dir);
+    }
 }

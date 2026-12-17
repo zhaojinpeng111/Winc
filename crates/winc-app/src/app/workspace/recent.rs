@@ -251,6 +251,19 @@ impl App {
         let Some(path) = &doc.path else {
             return;
         };
+        // 与 VS Code 一致：已打开目录（含附加目录）内浏览的文件只留在当前窗口的快速打开历史
+        // （`self.history.files`），不写入全局最近文件列表，避免挤占欢迎页上的最近目录。
+        let in_workspace = self
+            .editor
+            .root()
+            .is_some_and(|root| path.starts_with(root))
+            || self
+                .extra_folders()
+                .iter()
+                .any(|extra| path.starts_with(extra));
+        if in_workspace {
+            return;
+        }
         let pending = &mut self.history.pending_recent;
         pending.retain(|(file, _)| file != path);
         pending.push((path.clone(), recent_time()));
@@ -339,6 +352,7 @@ impl App {
         self.overlays.picker.location_rows = None;
         self.overlays.picker.remote = None;
         self.overlays.picker.languages = false;
+        self.overlays.picker.wsl_distros = false;
         self.overlays.picker.snippets = false;
         self.overlays.picker.python = None;
         self.overlays.picker.notices = false;
@@ -420,7 +434,7 @@ impl App {
         let Some(&index) = self.overlays.picker.hits.get(self.overlays.picker.selected) else {
             return;
         };
-        let new_window = self.pointer.modifiers.alt_key();
+        let new_window = self.new_window_held();
         self.close_picker();
         if let Some(Recent::File(file)) = self.recent_entry(index) {
             let file = file.to_path_buf();

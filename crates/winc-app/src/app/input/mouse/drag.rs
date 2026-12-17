@@ -23,9 +23,14 @@ impl App {
     /// 处理鼠标移动到窗口坐标 (`x`, `y`)（逻辑像素）：更新悬停、指针样式和进行中的拖动。
     pub(in crate::app) fn on_mouse_move(&mut self, x: f32, y: f32) {
         let moved = self.pointer.mouse != (x, y);
+        if self.drag_color_picker(x, y) {
+            self.pointer.mouse = (x, y);
+            return;
+        }
+        let prev_hover = self.pointer.hover;
         self.follow_pointer(x, y);
         if moved {
-            self.restart_blame_hover();
+            self.restart_blame_hover(prev_hover != self.pointer.hover);
         }
     }
 
@@ -52,6 +57,27 @@ impl App {
             };
             if part(old_x, old_y) != part(x, y) {
                 self.request_redraw();
+            }
+        }
+        // 完整引用弹窗的悬停行与复制按钮随指针变化重绘；指针位于弹窗内时不穿透到下方列表行。
+        if let Some(popover) = &self.git.log.refs_popover {
+            let hit_at = |px, py| {
+                popover
+                    .hits
+                    .iter()
+                    .find(|(r, _)| r.contains(px, py))
+                    .map(|(_, t)| *t)
+            };
+            let changed = hit_at(old_x, old_y) != hit_at(x, y);
+            let inside = popover.rect.contains(x, y);
+            if changed {
+                self.request_redraw();
+            }
+            if inside {
+                self.pointer.mouse = (x, y);
+                self.set_hover(Hover::None);
+                self.update_cursor_icon();
+                return;
             }
         }
         self.pointer.mouse = (x, y);
@@ -151,6 +177,9 @@ impl App {
         if self.panels.tree.drag.is_some() {
             self.drag_tree_item(x, y);
         }
+        if self.git.commit.drag.is_some() {
+            self.drag_commit_item(x, y);
+        }
         if self.tabs.drag.is_some() {
             self.drag_tab((x, y));
         }
@@ -221,6 +250,11 @@ impl App {
                 }
             }
             Drag::OutlineDivider { start, size } => self.drag_outline_divider(start, size, y),
+            Drag::CommitDrawerDivider {
+                drawer,
+                start,
+                size,
+            } => self.drag_commit_drawer(drawer, start, size, y),
             Drag::AuxTab { tab, from, moving } => {
                 // 拖出一小段距离后才算拖动，点击标签不受影响。
                 let far = (x - from.0).abs().max((y - from.1).abs()) > 4.0;
@@ -308,6 +342,10 @@ impl App {
                 start_x,
                 start_width,
             } => self.drag_log_author_edge(x, (start_x, start_width)),
+            Drag::LogRefsColumn {
+                start_x,
+                start_width,
+            } => self.drag_log_refs_edge(x, (start_x, start_width)),
             Drag::LogDivider {
                 start_x,
                 start_width,
@@ -374,6 +412,10 @@ impl App {
                 bar: bar @ (Scrollbar::Picker | Scrollbar::SearchResults),
                 grab,
             } => self.drag_list_scrollbar(bar, y, grab),
+            Drag::Scrollbar {
+                bar: Scrollbar::SearchPreview,
+                grab,
+            } => self.drag_search_preview_scrollbar(x, grab),
             Drag::Scrollbar {
                 bar: Scrollbar::Panel,
                 grab,
@@ -580,6 +622,14 @@ impl App {
     /// 更新指针下方的设置控件，以及其悬停提示和光标形状。
     pub(in crate::app) fn update_settings_pointer(&mut self, x: f32, y: f32) {
         if self.overlays.has_dialog() || self.modal_open() {
+            return;
+        }
+        // 独立设置窗口中，指针在自绘的窗口按钮上时悬停于按钮，不指向下方的设置控件。
+        if self.is_settings_window()
+            && let Some(control) = self.window_control_at(x, y)
+        {
+            self.set_settings_pointer(None, Hover::WindowControl(control));
+            self.set_settings_cursor(None);
             return;
         }
         let part = self.settings_part_at(x, y);

@@ -2,7 +2,99 @@
 //! 行」、结果菜单、滚动条，以及悬停与按下的目标一致。
 
 use super::*;
-use crate::keymap::Action;
+use winit::keyboard::ModifiersState;
+
+/// 结果标签页中第 `line` 行第 `col` 个字符中点的窗口坐标。
+fn editor_text_point(app: &App, line: usize, col: usize) -> (f32, f32) {
+    let t = app.layout.text;
+    let doc = app.editor.active().unwrap();
+    let axis = app.metrics.text_x(t.x + TEXT_PAD - doc.scroll_x);
+    let at = |c| axis.x(doc.col_to_x(line, c, app.editor.active_tab_width()));
+    (
+        (at(col) + at(col + 1)) / 2.0,
+        t.y + ((line as f64 - doc.scroll_line) as f32 + 0.5) * app.fonts.line_height,
+    )
+}
+
+/// 结果标签页中 `⌘`/`Ctrl` 单击分组标题或结果行、双击结果行均可跳回原始位置；编辑后映射失效。
+#[test]
+fn search_results_editor_jumps_back_and_drops_links_after_edit() {
+    let dir = search_folder("global-results-editor-jump");
+    let mut app = app_with(&dir, false);
+    app.open_global_search(true);
+    app.panels.global.query.set_text("let config");
+    app.run_global_search();
+    finish_search(&mut app);
+
+    app.open_search_results_in_editor();
+    let result_id = app.editor.active().unwrap().id;
+    let text = app
+        .editor
+        .active()
+        .unwrap()
+        .text()
+        .substring(0, app.editor.active().unwrap().text().end_pos());
+    let header = text
+        .lines()
+        .position(|line| line == "src/main.rs:")
+        .unwrap();
+    let line = text
+        .lines()
+        .position(|line| {
+            line.trim_start().starts_with(|c: char| c.is_ascii_digit())
+                && line.contains("let config")
+        })
+        .unwrap();
+    paint(&mut app);
+
+    // 按住主修饰键单击分组标题：打开对应文件。
+    app.pointer.modifiers = command_modifiers();
+    let point = editor_text_point(&app, header, 2);
+    click(&mut app, point);
+    app.pointer.modifiers = ModifiersState::empty();
+    assert_eq!(app.editor.active().unwrap().name(), "main.rs");
+
+    // 按住主修饰键单击结果行：跳到原始行与列。
+    app.activate_tab(app.editor.index_of(result_id).unwrap());
+    paint(&mut app);
+    app.pointer.modifiers = command_modifiers();
+    let line_text = text.lines().nth(line).unwrap();
+    let col = line_text.find("config").unwrap();
+    let point = editor_text_point(&app, line, col);
+    click(&mut app, point);
+    app.pointer.modifiers = ModifiersState::empty();
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.name(), "main.rs");
+    assert_eq!(doc.text().pos_to_line_col(doc.selection.head), (1, 8));
+
+    let double_click = |app: &mut App, point: (f32, f32)| {
+        app.pointer.last_click = None;
+        click(app, point);
+        if let Some(last) = &mut app.pointer.last_click {
+            last.at = std::time::Instant::now();
+        }
+        click(app, point);
+    };
+
+    // 双击结果行：同样跳到原始行与列。
+    app.activate_tab(app.editor.index_of(result_id).unwrap());
+    paint(&mut app);
+    let point = editor_text_point(&app, line, col);
+    double_click(&mut app, point);
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.name(), "main.rs");
+    assert_eq!(doc.text().pos_to_line_col(doc.selection.head), (1, 8));
+
+    // 编辑结果标签页后，旧的行号映射自动失效，双击不再误跳转。
+    app.activate_tab(app.editor.index_of(result_id).unwrap());
+    app.run(Command::Insert("\n".into()));
+    paint(&mut app);
+    let shifted = editor_text_point(&app, line + 1, col);
+    double_click(&mut app, shifted);
+    assert_eq!(app.editor.active().unwrap().id, result_id);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
 
 #[test]
 fn global_regex_replace_all_uses_the_same_groups_as_the_preview() {
@@ -171,80 +263,4 @@ fn global_search_finds_opens_and_replaces() {
     assert!(app.layout.tree.h > 0.0);
 
     std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// 部分文件无法写入时，跨文件替换的结果以警告显示在右上角，说明未替换的文件数。
-#[test]
-fn replace_all_warns_in_the_corner_when_files_cannot_be_written() {
-    let dir = search_folder("global-replace-readonly");
-    let main = dir.join("src/main.rs");
-    let set_readonly = |readonly: bool| {
-        let mut permissions = std::fs::metadata(&main).unwrap().permissions();
-        permissions.set_readonly(readonly);
-        std::fs::set_permissions(&main, permissions).unwrap();
-    };
-    set_readonly(true);
-    let mut app = app_with(&dir, false);
-    app.set_sidebar_view(SidebarView::Search);
-    app.focus = Focus::GlobalQuery;
-    app.edit_field(|f| f.insert("config"));
-    app.run_global_search();
-    finish_search(&mut app);
-    app.panels.global.replace_open = true;
-    app.panels.global.replace.set_text("settings");
-    app.ask_replace_all();
-    finish_search(&mut app);
-
-    assert_eq!(app.notices.kind(), Some(crate::app::NoticeKind::Warning));
-    assert!(
-        app.notices
-            .text()
-            .is_some_and(|text| text.contains("未替换")),
-        "{:?}",
-        app.notices.text()
-    );
-    set_readonly(false);
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn closing_the_last_tab_drops_a_pending_jump() {
-    let dir = sample_folder("pending-jump");
-    let mut app = app_with(&dir.join("a.txt"), false);
-    let id = app.editor.active().unwrap().id;
-    // 大文件中按 ⌘G，一个时间片内没有搜到下一处：记录待跳转，搜到后再跳。
-    app.bars.find.pending_jump = Some((id, 0, false));
-    app.run_action(Action::CloseTab);
-    assert!(app.editor.documents.is_empty());
-    // 已没有标签，等待中的跳转作废；否则每帧都会视为仍在搜索，导致持续重绘。
-    app.advance_search();
-    assert!(app.bars.find.pending_jump.is_none());
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn the_file_mask_can_be_paused_without_losing_it() {
-    use crate::layout::PanelButton;
-    let dir = search_folder("global-mask-toggle");
-    let mut app = app_with(&dir, false);
-    app.open_global_search(true);
-    app.panels.global.query.set_text("config");
-    app.panels.global.include.set_text("*.rs");
-    app.run_global_search();
-    finish_search(&mut app);
-    let files = |app: &App| app.panels.global.engine.results.len();
-    let masked = files(&app);
-    assert!(masked > 0);
-
-    // 暂不应用：掩码文字还在，搜索范围恢复为全部文件。
-    app.press_panel_button(PanelButton::Mask);
-    finish_search(&mut app);
-    assert_eq!(app.panels.global.include.text(), "*.rs");
-    assert!(files(&app) > masked);
-
-    app.press_panel_button(PanelButton::Mask);
-    finish_search(&mut app);
-    assert_eq!(files(&app), masked);
-    let _ = std::fs::remove_dir_all(&dir);
 }

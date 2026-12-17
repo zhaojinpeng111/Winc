@@ -715,11 +715,11 @@ impl App {
         let Some(status) = self.git.status.as_ref() else {
             return;
         };
-        let staging = self.git.commit.staging();
+        let root = self.git.root.as_deref();
         let paths: Vec<PathBuf> = status
             .entries
             .iter()
-            .filter(|e| group.holds(e, staging))
+            .filter(|e| self.git.commit.group_holds(root, group, e))
             .map(|e| e.path.clone())
             .collect();
         if !paths.is_empty() {
@@ -893,17 +893,7 @@ impl App {
         // 直接删除，删完后再刷新一次状态。git 在后台。
         if let Some(first) = trash.first().cloned() {
             let (to_trash, remote) = (self.trash, winc_backend::is_remote(&first));
-            let remove = move || -> Vec<(PathBuf, std::io::Result<()>)> {
-                (trash.into_iter())
-                    .map(|path| {
-                        let result = match winc_backend::is_remote(&path) {
-                            true => winc_backend::fs::remove_all(&path),
-                            false => to_trash(&path),
-                        };
-                        (path, result)
-                    })
-                    .collect()
-            };
+            let remove = move || crate::system::trash_many(trash, to_trash);
             self.file_work(&first, remove, move |app, results| {
                 for (path, result) in results {
                     if let Err(e) = result {
@@ -929,6 +919,7 @@ impl App {
             return;
         }
         let sender = self.git.commit.results.0.clone();
+        let indent_heuristic = self.editor.diff_indent_heuristic;
         self.git.commit.busy |= current;
         let unchecked: Vec<PathBuf> = partial.iter().map(|(path, _)| path.clone()).collect();
         self.spawn_git(UserEvent::GitCommit, move |tool| {
@@ -938,7 +929,7 @@ impl App {
                     RollbackTo::Index => git.discard_unstaged(&root, &restore)?,
                 }
                 for (path, skipped) in &partial {
-                    let content = discarded_content(git, &root, path, skipped)?;
+                    let content = discarded_content(git, &root, path, skipped, indent_heuristic)?;
                     // 留下的改动只在这个文件里：写入中途失败时不能只剩部分内容。
                     let options = winc_backend::fs::SaveOptions {
                         in_memory: true,
@@ -1020,8 +1011,16 @@ impl App {
                                     (_, intent) => self.run_push_with(intent, others),
                                 }
                             }
-                            // 勾上的都提交了；取消勾选的各处改动还在工作区里，下次重新勾选。
-                            self.git.commit.reset_checks();
+                            // 勾上的都提交了：清理本次提交的路径，保留其他变更列表的未勾选状态。
+                            let committed = std::mem::take(&mut self.git.commit.committed_paths);
+                            if !self.git.commit.staging() {
+                                if self.git.commit.prune_changelist_paths(&root, &committed) {
+                                    self.persist_changelists(&root);
+                                }
+                                self.git.commit.restore_picks_for(&root);
+                            } else {
+                                self.git.commit.reset_checks();
+                            }
                             self.git.commit.amend = false;
                             self.finish_commit_into(&message);
                             self.git.commit.no_verify = false;
@@ -1039,6 +1038,7 @@ impl App {
                                 Some((short, Instant::now() + COMMITTED_SHOWN));
                         }
                         Err(e) => {
+                            self.git.commit.committed_paths.clear();
                             self.git.commit.drop_push_intent();
                             self.git.commit.committed_with.clear();
                             self.git.commit.others_left = 0;

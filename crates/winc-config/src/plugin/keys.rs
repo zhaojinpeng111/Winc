@@ -18,7 +18,7 @@ pub const ROOT_FIELDS: &[&str] = &[
 ];
 
 /// 需要的程序对象（`requires` 的一项）的键，出现其他键时该项无效。
-pub const REQUIREMENT_FIELDS: &[&str] = &["program", "fallback", "message", "url"];
+pub const REQUIREMENT_FIELDS: &[&str] = &["program", "fallback", "message", "url", "install"];
 
 /// 只允许启动指定程序的权限对象的键，`args` 之外的键都必须出现。
 pub const PERMISSION_FIELDS: &[&str] = &["kind", "command", "args"];
@@ -55,6 +55,7 @@ pub const LANGUAGE_DEFINITION_FIELDS: &[&str] = &[
     "fileNames",
     "editor",
     "grammar",
+    "extends",
     "lineComments",
     "blockComments",
     "nestedComments",
@@ -130,7 +131,7 @@ pub const COMMAND_STDIN: &[&str] = &["none", "selection", "document"];
 pub const COMMAND_SAVE: &[&str] = &["none", "file", "all"];
 
 /// 命令 `output` 写成对象时的键，出现其他键时命令无效。
-pub const OUTPUT_FIELDS: &[&str] = &["to", "path", "language"];
+pub const OUTPUT_FIELDS: &[&str] = &["to", "path", "language", "title"];
 
 /// 命令输出的去向。
 pub const OUTPUT_TARGETS: &[&str] = &[
@@ -142,6 +143,7 @@ pub const OUTPUT_TARGETS: &[&str] = &[
     "clipboard",
     "open",
     "openFolder",
+    "popup",
 ];
 
 /// 问题模式对象的键，出现其他键时模式无效。
@@ -183,7 +185,10 @@ pub const ROW_WHEN_FIELDS: &[&str] = &[
 ];
 
 /// 菜单项条目的键。
-pub const MENU_FIELDS: &[&str] = &["command", "where", "title", "icon", "when"];
+pub const MENU_FIELDS: &[&str] = &["command", "where", "title", "icon", "position", "when"];
+
+/// 菜单项 `position` 的取值。
+pub const MENU_POSITIONS: &[&str] = &["start", "end"];
 
 /// 菜单项 `where` 的取值。
 pub const MENU_LOCATIONS: &[&str] = &["file", "folder", "tab", "editor", "selection", "project"];
@@ -323,3 +328,14 @@ pub(super) fn input_accepts(kind: &str, field: &str) -> bool {
             .iter()
             .any(|(name, fields)| *name == kind && fields.contains(&field))
 }
+
+/// 语言服务器条目接受的字段。
+pub const SERVER_FIELDS: &[&str] = &[
+    "language",
+    "command",
+    "args",
+    "env",
+    "platforms",
+    "localBin",
+    "when",
+];

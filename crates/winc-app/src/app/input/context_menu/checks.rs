@@ -85,6 +85,9 @@ impl App {
         if let MenuCommand::LogColumn(column) = command {
             return Some(self.log_column_shown(column));
         }
+        if command == MenuCommand::LogFirstParent {
+            return Some(self.log_view().is_some_and(|v| v.query.first_parent));
+        }
         if let Some(on) = self.log_filter_checked(command) {
             return Some(on);
         }
@@ -196,6 +199,16 @@ impl App {
         let configured = tool.and_then(|(task, id)| self.user_command(task, id));
         let configured = configured.as_deref();
         Some(match command {
+            MenuCommand::PickSearchHistory(index) => {
+                let current = match target {
+                    Some(MenuTarget::SearchHistory(true)) => self.panels.global.query.text(),
+                    _ => self.bars.find.input.text(),
+                };
+                self.state
+                    .search_history
+                    .get(index)
+                    .is_some_and(|q| q == current)
+            }
             MenuCommand::PluginPick(index) => return self.discover_checked(index),
             MenuCommand::SkipOnSave(i) => self.editor.languages().get(i).is_some_and(|l| {
                 self.config
@@ -341,6 +354,16 @@ impl App {
                 winc_config::TerminalRightClick::ALL.get(i)
                     == Some(&self.config.terminal_right_click.unwrap_or_default())
             }
+            MenuCommand::TerminalTheme(i) => {
+                winc_config::ThemeChoice::ALL.get(i)
+                    == Some(
+                        &self
+                            .config
+                            .terminal_theme
+                            .unwrap_or(winc_config::ThemeChoice::Auto),
+                    )
+            }
+            MenuCommand::OutlineItem(i) => self.outline_current_item() == Some(i),
             MenuCommand::OptionAsMeta(i) => {
                 let current =
                     (self.config.option_as_meta).unwrap_or(winc_config::OptionAsMeta::Left);

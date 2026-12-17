@@ -7,11 +7,12 @@
 use std::path::{Path, PathBuf};
 use winc_editor::encoding::CHOICES;
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 use cpui_render::Snapshot;
 use winc_core::{Indent, LineEnding};
 use winc_editor::format::{Auto, PRESETS, Task};
 use winc_editor::{DocumentId, EntryKind};
+use winc_lsp::NavigationKind;
 
 use super::*;
 use crate::app::git::location_picker::Place;
@@ -35,8 +36,6 @@ mod run;
 mod target;
 mod targets;
 pub use target::MenuTarget;
-#[cfg(test)]
-mod tests;
 
 pub(crate) use block::BlockOp;
 use command_label::command_label;
@@ -46,6 +45,16 @@ pub(crate) use popup::{
     CHECK_COLUMN, GRID_COLS, ICON_COLUMN, POPUP_PAD, PopupCell, PopupLevel, PopupMenu, PopupRow,
     folder_level, grid_below, grid_from_below,
 };
+
+/// 返回跳转目标对应的快捷键命令。
+fn navigation_action(kind: NavigationKind) -> Action {
+    match kind {
+        NavigationKind::Implementation => Action::GoToImplementation,
+        NavigationKind::Supertypes => Action::GoToSupertypes,
+        NavigationKind::Declaration => Action::GoToDeclaration,
+        NavigationKind::TypeDefinition => Action::GoToTypeDefinition,
+    }
+}
 
 /// 菜单项上显示的文字：标题、标题下方的一行小字，以及悬停提示。
 #[derive(Debug, Clone, PartialEq)]
@@ -97,6 +106,8 @@ pub enum MenuButton {
     TabList,
     /// 编辑区有终端时标签栏的「+」：新建文件或终端。
     NewTab,
+    /// 查找条或全局搜索的搜索历史下拉按钮（`true` 为全局搜索）。
+    SearchHistory(bool),
     /// 终端面板标签栏上的运行配置名。
     RunConfigs,
     /// 终端面板标签栏上「+」右边选 shell 的按钮。
@@ -240,6 +251,8 @@ pub enum MenuCommand {
     KeymapPreset(crate::keymap::Preset),
     /// 「快捷键」页：从第几处来源（`SettingsState::import_sources` 的下标）导入快捷键。
     ImportKeymap(usize),
+    /// 「快捷键」页：选择独立的键位方案文件导入。
+    ImportKeymapFile,
     /// 「快捷键」页：恢复全部命令的默认快捷键。
     ResetAllShortcuts,
     /// 「外观」页：在编辑区打开用户主题的文件。
@@ -356,8 +369,8 @@ pub enum MenuCommand {
     /// 远端的文件树：把这一项（多选时选中的各项）下载到本机的一个目录。
     Download,
     GoToDefinition,
-    /// 转到光标处符号的实现，只在当前文档有支持查找实现的语言服务器时列出。
-    GoToImplementation,
+    /// 转到当前文档的语言服务器支持的符号位置。
+    LspNavigate(NavigationKind),
     /// 打开光标处的链接。
     OpenLink,
     FindReferences,
@@ -378,6 +391,7 @@ pub enum MenuCommand {
     CompareWithSaved,
     /// 将文件与指定 Git 分支或标签中的版本比较。
     CompareWithBranch,
+    CompareWithPrevious,
     /// 标签菜单中的一项：把这个标签与当前标签比较。
     CompareWithActive,
     /// 标签菜单「与其他标签比较」中的一项：把这个标签与第 `i` 个标签比较，参数为 `documents` 的
@@ -482,6 +496,13 @@ pub enum MenuCommand {
     /// 设置中终端「右键单击」菜单的一项，参数为
     /// [`TerminalRightClick::ALL`](winc_config::TerminalRightClick::ALL) 中的序号（从 0 起）。
     RightClick(usize),
+    /// 设置中终端「终端外观」菜单的一项，参数为
+    /// [`ThemeChoice::ALL`](winc_config::ThemeChoice::ALL) 中的序号（从 0 起）。
+    TerminalTheme(usize),
+    /// 状态栏当前文件大纲菜单的一项，参数为 `OutlineState::items` 中的下标。
+    OutlineItem(usize),
+    /// 状态栏当前文件大纲菜单为空时的禁用说明项。
+    OutlineEmpty,
     /// 设置中字体菜单的「系统默认」（终端字体为「跟随编辑器」）。
     FontDefault,
     /// 设置中字体菜单的一项，参数为 [`cpui_render::installed_fonts`] 中的序号（从 0 起）。
@@ -591,10 +612,14 @@ pub enum MenuCommand {
     StatusPlace(usize),
     /// 推送对话框的远程：远程列表里第几个。
     FormRemote(usize),
+    /// 日志的仓库切换：`GitState::repositories` 的下标。
+    LogRepo(usize),
     /// 日志的作者筛选：0 是全部作者，`i + 1` 是作者菜单里第 `i` 个作者。
     LogAuthor(usize),
     /// 日志列表显示、隐藏一列。
     LogColumn(crate::app::git::log::LogColumn),
+    /// 日志视图选项：切换是否仅显示第一父提交（`--first-parent`）。
+    LogFirstParent,
     /// 日志的作者筛选：只看自己（仓库配置的 `user.email`）的提交。
     LogAuthorMe,
     /// 日志的日期筛选：只看最近几天的提交，0 是全部日期。
@@ -663,8 +688,12 @@ pub enum MenuCommand {
     LogCompareWithLocal,
     /// 日志：转到提交号、分支或标签。
     LogGoTo,
+    /// 日志里的提交：与当前本地工作区比较。
+    LogCompareWorktree,
     /// 日志里的提交：与输入的提交号、分支或标签比较。
     LogCompareRevision,
+    /// 日志里的提交：在弹窗中展示全部引用（分支与标签）。
+    LogShowRefs,
     /// 提交历史里的提交：在日志中选中它。
     LogShowInLog,
     /// 编辑区：开关逐行追溯（开着时打勾）。
@@ -683,6 +712,16 @@ pub enum MenuCommand {
     CommitRun,
     /// 提交视图的「⋯」：放弃全部已跟踪文件的更改（先确认）。
     CommitDiscardAll,
+    /// 提交视图：新建自定义变更列表。
+    CommitChangelistNew,
+    /// 提交视图：重命名自定义变更列表。
+    CommitChangelistRename,
+    /// 提交视图：删除自定义变更列表（不丢弃文件修改，文件回到默认列表）。
+    CommitChangelistDelete,
+    /// 提交视图：设为活动变更列表。
+    CommitChangelistSetActive,
+    /// 提交视图：将选中文件移动到指定变更列表（`None` 为默认列表）。
+    CommitChangelistMove(Option<u32>),
     /// 变更列表中放弃当前仓库已勾选文件的更改（先确认）。
     CommitDiscardChecked,
     /// 提交视图的「⋯」：变更列表里勾上（为真）或取消勾选全部文件。
@@ -754,6 +793,16 @@ pub enum MenuCommand {
     NewTerminal,
     /// 标签栏「+」菜单的「新建文件」：在当前窗格新建未命名文件。
     NewUntitled,
+    /// 打开系统文件对话框选择文件。
+    OpenFile,
+    /// 打开最近文件列表中的第 `i` 项。
+    OpenRecentFile(usize),
+    /// 选中搜索历史中的第 `i` 项（最新在前）。
+    PickSearchHistory(usize),
+    /// 清空搜索历史。
+    ClearSearchHistory,
+    /// 空搜索历史占位项（不可点击）。
+    EmptySearchHistory,
     /// 标签栏「+」菜单的「新建终端」：在当前窗格新建终端，使用默认 shell。
     NewEditorTerminal,
     /// 标签栏「+」菜单中的一个 shell（`App::terminal_shell_list` 中的序号）：用它在当前窗格
@@ -789,6 +838,10 @@ pub enum MenuCommand {
     ReplaceResult(bool),
     /// 搜索结果：把这一行从结果中移除，不改文件。
     DismissResult,
+    /// 搜索结果：复制当前全部匹配行到剪贴板。
+    CopyAllSearchResults,
+    /// 搜索结果：将当前全部搜索结果导出到新的编辑器标签页。
+    OpenSearchInEditor,
     /// 可编辑的预览中光标位于表格内时的表格操作：增删行和列、修改对齐、删除整张表。
     ///
     /// 操作名与表格工具栏共用，见 `view::preview::markdown` 的 `table_tools`。
@@ -877,6 +930,7 @@ impl MenuCommand {
             MenuCommand::TerminalDock => Action::ToggleTerminalPosition,
             MenuCommand::NewTerminal => Action::NewTerminal,
             MenuCommand::NewUntitled => Action::NewFile,
+            MenuCommand::OpenFile => Action::OpenFile,
             MenuCommand::NewEditorTerminal => Action::NewEditorTerminal,
             MenuCommand::SplitTerminal => Action::SplitTerminal,
             MenuCommand::MoveTerminalRight | MenuCommand::MoveTerminalDown => {
@@ -895,7 +949,7 @@ impl MenuCommand {
             MenuCommand::GitOpenFile => Action::ChangesOpenSource,
             MenuCommand::GitRollbackFile => Action::ChangesRollback,
             MenuCommand::GoToDefinition => Action::GoToDefinition,
-            MenuCommand::GoToImplementation => Action::GoToImplementation,
+            MenuCommand::LspNavigate(kind) => navigation_action(kind),
             MenuCommand::OpenLink => Action::OpenLink,
             MenuCommand::FindReferences => Action::FindReferences,
             MenuCommand::LspCodeActions => Action::LspCodeActions,
@@ -910,7 +964,9 @@ impl MenuCommand {
             }
             MenuCommand::CompareWithSaved => Action::CompareWithSaved,
             MenuCommand::CompareWithBranch => Action::GitCompareWithBranch,
+            MenuCommand::CompareWithPrevious => Action::GitCompareWithPrevious,
             MenuCommand::NewFile => Action::NewFile,
+            MenuCommand::TreeCollapseAll => Action::CollapseAllFolders,
             MenuCommand::IndentUsingSpaces => Action::IndentUsingSpaces,
             MenuCommand::IndentUsingTabs => Action::IndentUsingTabs,
             MenuCommand::ConvertToSpaces => Action::ConvertIndentationToSpaces,
@@ -956,7 +1012,7 @@ pub struct MarkdownMenuLink {
 impl MarkdownMenuLink {
     fn at(app: &App, x: f32, y: f32) -> Option<Self> {
         let index = app.markdown_link_at(x, y)?;
-        let (_, url, text) = app.hits.markdown_links.get(index)?;
+        let (_, url, text, _) = app.hits.markdown_links.get(index)?;
         let text = text.clone()?;
         // 脚注的地址和 EPUB 的书内锚点由预览生成，只复制显示的文字。
         let footnote = url

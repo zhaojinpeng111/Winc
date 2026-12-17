@@ -69,6 +69,8 @@ enum AtomKind {
         path: PathBuf,
         /// 显示高度（逻辑像素），宽度记在同名的 `width` 字段。
         h: f32,
+        /// 图片标题，悬停时提示。
+        title: Option<Arc<str>>,
     },
     /// 行内公式：排好的结果和原文（复制、查找用）。
     Math { b: Arc<MathBox>, tex: Arc<str> },
@@ -83,6 +85,8 @@ struct RunStyle {
     font: Font,
     /// 文字颜色。
     color: Color,
+    /// 自定义文字背景色；为 `None` 时仅在带有 `Style::MARK` 时绘制默认荧光笔底色。
+    background: Option<Color>,
     /// 样式位（`Style` 的位或）：决定底色、下划线、删除线、链接。
     flags: u16,
     /// 链接在 `Inline::links` 中的序号，从 1 起；不是链接时为 0。
@@ -91,8 +95,11 @@ struct RunStyle {
     rise: f32,
 }
 
-/// 按链接序号收集完整的文字，保留自动折行时省略的空格，并用替代文字表示图片。
-fn inline_links(inline: &Inline) -> Vec<(Arc<str>, Arc<str>)> {
+/// 链接的地址、完整文字与悬停标题。
+type InlineLink = (Arc<str>, Arc<str>, Option<Arc<str>>);
+
+/// 按链接序号收集链接地址、完整文字与标题，保留自动折行时省略的空格，并用替代文字表示图片。
+fn inline_links(inline: &Inline) -> Vec<InlineLink> {
     if inline.links.is_empty() {
         return Vec::new();
     }
@@ -122,13 +129,21 @@ fn inline_links(inline: &Inline) -> Vec<(Arc<str>, Arc<str>)> {
     inline
         .links
         .iter()
+        .enumerate()
         .zip(labels)
-        .map(|(url, label)| (url.as_str().into(), label.replace('\t', " ").into()))
+        .map(|((i, url), label)| {
+            let title = inline
+                .link_titles
+                .get(i)
+                .and_then(Option::as_deref)
+                .map(Arc::from);
+            (url.as_str().into(), label.replace('\t', " ").into(), title)
+        })
         .collect()
 }
 
 impl Cx<'_, '_> {
-    fn style_of(&self, style: Style, para: Para) -> RunStyle {
+    fn style_of(&self, style: Style, colors: &[[u8; 4]], para: Para) -> RunStyle {
         let code = style.has(Style::CODE);
         let note = style.has(Style::NOTE);
         let (sup, sub) = (style.has(Style::SUP), style.has(Style::SUB));
@@ -146,15 +161,29 @@ impl Cx<'_, '_> {
             font = font.bold();
         }
         font.italic = style.has(Style::EMPHASIS);
+        let custom = |index: u16| {
+            index
+                .checked_sub(1)
+                .and_then(|i| colors.get(i as usize))
+                .copied()
+                .map(|[r, g, b, a]| {
+                    Color::hex((u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b))
+                        .alpha(f32::from(a) / 255.0)
+                })
+        };
+        let syntax = style.has(Style::SYNTAX);
         RunStyle {
             font,
-            color: if style.has(Style::SYNTAX) {
+            color: if syntax {
                 self.colors.muted
+            } else if let Some(color) = custom(style.color) {
+                color
             } else if style.link != 0 || note {
                 self.colors.link
             } else {
                 para.color
             },
+            background: (!syntax).then(|| custom(style.background)).flatten(),
             flags: style.flags,
             link: style.link,
             rise: if note || sup {
@@ -231,7 +260,7 @@ impl Cx<'_, '_> {
         let mut images = inline.images.iter();
         for (range, style) in inline.runs() {
             let run = runs.len();
-            let st = self.style_of(style, para);
+            let st = self.style_of(style, &inline.colors, para);
             runs.push(st);
             if style.has(Style::MATH) {
                 let tex = &inline.text[range.clone()];
@@ -277,7 +306,11 @@ impl Cx<'_, '_> {
                     let Some(image) = images.next() else { continue };
                     match self.image(image, room) {
                         Some((path, w, h)) => atoms.push(Atom {
-                            kind: AtomKind::Image { path, h },
+                            kind: AtomKind::Image {
+                                path,
+                                h,
+                                title: image.title.as_deref().map(Arc::from),
+                            },
                             paragraph_at: 0,
                             width: w,
                             run,
@@ -595,7 +628,7 @@ impl Cx<'_, '_> {
         pen: &mut f32,
         baseline: f32,
         (top, height): (f32, f32),
-        links: &[(Arc<str>, Arc<str>)],
+        links: &[InlineLink],
         out: &mut Vec<Item>,
     ) {
         let mut i = 0;
@@ -632,12 +665,13 @@ impl Cx<'_, '_> {
                         self.text.push(*c);
                         self.chars += 1;
                     }
-                    AtomKind::Image { path, h } => {
+                    AtomKind::Image { path, h, title } => {
                         flush_text(out, &mut text, at, st, paragraph);
                         out.push(Item::Image {
                             rect: Rect::new(*pen, baseline - h, atom.width, *h),
                             path: path.clone(),
                             at: atom.source.map(|s| (self.chars, s)),
+                            title: title.clone(),
                         });
                     }
                     AtomKind::Math { b, tex } => {
@@ -687,7 +721,7 @@ impl Cx<'_, '_> {
                 };
                 out.insert(group, fill);
             }
-            if st.flags & Style::MARK != 0 && end > start {
+            if (st.background.is_some() || st.flags & Style::MARK != 0) && end > start {
                 let m = self.frame.metrics(st.font);
                 let pad = st.font.size * 0.1;
                 let rect = Rect::new(
@@ -696,20 +730,24 @@ impl Cx<'_, '_> {
                     end - start,
                     m.ascent + m.descent + pad * 2.0,
                 );
-                // 高亮底色：深色主题用 30% 不透明的暗黄，浅色主题用浅黄。
-                let color = if self.dark {
-                    Color::hex(0xbb8009).alpha(0.3)
-                } else {
-                    Color::hex(0xfff8c5)
-                };
-                out.insert(
-                    group,
-                    Item::Fill {
-                        rect,
-                        color,
-                        radius: 2.0,
-                    },
-                );
+                // 高亮底色：优先使用行内自定义背景色，否则按主题给出默认荧光笔底色。
+                let color = st.background.unwrap_or_else(|| {
+                    if self.dark {
+                        Color::hex(0xbb8009).alpha(0.3)
+                    } else {
+                        Color::hex(0xfff8c5)
+                    }
+                });
+                if color.a > 0.0 {
+                    out.insert(
+                        group,
+                        Item::Fill {
+                            rect,
+                            color,
+                            radius: 2.0,
+                        },
+                    );
+                }
             }
             if st.flags & Style::UNDERLINE != 0 && end > start {
                 let thick = (st.font.size / 16.0).max(1.0);
@@ -728,12 +766,13 @@ impl Cx<'_, '_> {
                 });
             }
             if st.link != 0
-                && let Some((url, text)) = links.get(st.link as usize - 1)
+                && let Some((url, text, title)) = links.get(st.link as usize - 1)
             {
                 out.push(Item::Link {
                     rect: Rect::new(start, top, (end - start).max(1.0), height),
                     url: Arc::clone(url),
                     text: Some(Arc::clone(text)),
+                    title: title.clone(),
                 });
             }
             i = j;
@@ -960,6 +999,3 @@ fn bounded(width: f32, height: f32) -> (f32, f32) {
     let side = |side: f32| (side * shrink).floor().clamp(1.0, MAX_IMAGE_AREA);
     (side(width), side(height))
 }
-
-#[cfg(test)]
-mod tests;

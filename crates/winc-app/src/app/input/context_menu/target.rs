@@ -19,6 +19,8 @@ pub enum MenuTarget {
     Snippet(std::sync::Arc<crate::app::plugins::SnippetEntry>),
     /// 辅助栏标签栏上的一个辅助标签。
     AuxTab(crate::app::AuxTab),
+    /// 底部面板「搜索」结果列表中的一行。
+    SearchDock(usize),
     /// 文件树下方大纲的标题行。
     OutlineHeader,
     /// 文件树中的一项，`None` 表示空白处，即根目录。
@@ -115,6 +117,10 @@ pub enum MenuTarget {
     OptionAsMeta,
     /// 设置的终端页中的「右键单击」。
     RightClick,
+    /// 设置中终端「终端外观」菜单。
+    TerminalTheme,
+    /// 状态栏当前文件项的大纲菜单。
+    FileOutline,
     /// 设置中字体一行的下拉按钮。
     Font(Setting),
     /// 设置的格式化页中一种语言的格式化（修复）工具。
@@ -163,6 +169,10 @@ pub enum MenuTarget {
     TabList,
     /// 编辑区有终端时标签栏的「+」弹出的菜单：新建文件、新建终端。
     NewTab,
+    /// 右键点击标签栏「+」按钮：新建文件、打开文件/目录、最近打开的文件等。
+    NewTabContext,
+    /// 搜索历史下拉列表：`true` 为全局搜索面板，`false` 为编辑区查找条。
+    SearchHistory(bool),
     /// LaTeX 预览右上角的错误数弹出的错误列表。
     LatexProblems,
     /// 状态栏中的语言服务器菜单。
@@ -177,6 +187,8 @@ pub enum MenuTarget {
     TerminalShells,
     /// 提交视图改动列表里的一个文件。
     CommitFile(PathBuf),
+    /// 提交视图改动列表里的一个分组标题行（勾选式下管理自定义变更列表）：仓库根目录与分组。
+    CommitGroup(PathBuf, crate::app::CommitGroup),
     /// 提交视图中一个仓库的标题行（含「没有更改的仓库」下的各行）：该仓库的根目录。
     Repository(PathBuf),
     /// 推送对话框的远程。
@@ -196,6 +208,8 @@ pub enum MenuTarget {
         Vec<winc_backend::remote::PortForward>,
         Vec<winc_config::ForwardPort>,
     ),
+    /// 日志标题栏的「仓库」下拉（多仓库时显示）。
+    LogRepo,
     /// 日志标题栏的「作者」下拉。
     LogAuthor,
     /// 日志标题栏的「⋯」：显示哪几列。

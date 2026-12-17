@@ -272,7 +272,7 @@ impl App {
                 let damaged = doc.encoding == Encoding::Lossy;
                 self.sync_lsp_documents();
                 if self.editor.active().is_some_and(|d| d.id == id) {
-                    self.caches.sticky_cache = None;
+                    self.caches.sticky_cache.clear();
                     self.relayout();
                     self.clamp_scroll();
                     self.ensure_caret_visible();
@@ -295,6 +295,15 @@ impl App {
 
     /// 将当前文档的保存编码改为 `encoding`，并立即保存。
     pub(super) fn save_with_encoding(&mut self, encoding: Encoding) {
+        if self
+            .editor
+            .active()
+            .and_then(|doc| doc.path.as_deref())
+            .is_some_and(|path| self.is_user_config(path))
+            && !self.check_user_config_encoding(encoding)
+        {
+            return;
+        }
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
@@ -319,6 +328,15 @@ impl App {
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
+        if doc.is_large() {
+            if let Some(reason) = doc.readonly_reason() {
+                self.flash(reason);
+                return;
+            }
+            let (id, size) = (doc.id, doc.indent_size(tab_width));
+            self.convert_large_indentation(id, to_tabs, size);
+            return;
+        }
         match doc.convert_indentation(to_tabs, tab_width) {
             Ok(()) => self.after_whole_file_edit(),
             Err(reason) => self.flash(reason),
@@ -342,6 +360,15 @@ impl App {
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
+        if doc.is_large() {
+            if let Some(reason) = doc.readonly_reason() {
+                self.flash(reason);
+                return;
+            }
+            let id = doc.id;
+            self.convert_large_line_ending(id, eol);
+            return;
+        }
         match doc.change_line_ending(eol) {
             Ok(()) => self.after_whole_file_edit(),
             Err(reason) => self.flash(reason),
@@ -396,26 +423,11 @@ impl App {
         self.editor.redetect_active_language();
     }
 
-    /// 按配置 `editor.extensionLanguages` 重新识别语言：没有手动选过语言、扩展名内置规则认不出的
-    /// 文档改用该扩展名现在所用的语言。
+    /// 扩展名设置改变时按本窗口的规则重新识别，保留手动选择的语言。
     pub(in crate::app) fn extension_languages_changed(&mut self) {
         install_extension_languages(&self.config);
-        for doc in &mut self.editor.documents {
-            let name = (doc.path.as_deref())
-                .and_then(winc_editor::file_name)
-                .map(String::from);
-            if let Some(name) = name
-                && doc.chosen_language().is_none()
-                && winc_syntax::unrecognized_extension(&name).is_some()
-            {
-                doc.set_language(&name);
-            }
-        }
-        if self.plugins_enabled() {
-            let ids: Vec<_> = self.editor.documents.iter().map(|doc| doc.id).collect();
-            for id in ids {
-                self.editor.refresh_file_association(id);
-            }
+        if !self.editor.refresh_languages() {
+            return;
         }
         self.relayout();
         self.request_redraw();

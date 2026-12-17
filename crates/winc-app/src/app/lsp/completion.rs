@@ -76,6 +76,10 @@ struct List {
     sources: Vec<(ServerKey, PositionEncoding)>,
     /// 候选用于筛选的小写名称，与候选按相同顺序保存。
     filters: Vec<String>,
+    /// 候选筛选文字的各个不同起点（字符位置，升序），均不晚于请求时的光标位置。
+    starts: Vec<usize>,
+    /// 各候选的筛选文字起点在 `starts` 中的序号，与候选按相同顺序保存。
+    filter_starts: Vec<usize>,
     /// 列表的序号，每次收到新的候选列表时递增；延迟获取的说明按此核对所属列表。
     serial: u64,
     /// 各候选是否已经获取过说明，与候选按相同顺序保存。
@@ -236,6 +240,8 @@ impl App {
                 self.dismiss_lsp_completion();
                 return None;
             };
+            let edited = before
+                .is_some_and(|(doc, revision, _)| doc == cursor.doc && revision != cursor.revision);
             let typed = before.is_some_and(|(doc, revision, head)| {
                 doc == cursor.doc && revision != cursor.revision && head < cursor.head
             });
@@ -250,35 +256,40 @@ impl App {
                 .list
                 .as_ref()
                 .is_some_and(|list| list.incomplete);
-            if valid && !incomplete {
+            if valid {
+                // `isIncomplete` 为真时先保留并过滤已有候选，同时在后台防抖刷新，避免每次击键先收起再弹出导致闪烁。
                 self.show_completion_rows(cursor);
-                return None;
-            }
-            self.dismiss_lsp_completion();
-            if typed {
-                let doc = self.editor.active()?;
-                let after = cursor
-                    .head
-                    .checked_sub(1)
-                    .and_then(|at| doc.text().rope()?.get_char(at));
-                let after = after.map(|ch| ch.to_string());
-                let trigger = self.lsp_find(|_, caps| {
-                    let triggers = &caps.completion.as_ref()?.trigger_characters;
-                    triggers
-                        .iter()
-                        .find(|t| after.as_ref() == Some(*t))
-                        .cloned()
-                });
-                let quote = after.as_deref() == Some("\"") && self.is_manifest(cursor.doc);
-                if trigger.is_some() || quote || cursor.head > cursor.start {
-                    let trigger = if valid && incomplete {
-                        CompletionTrigger::Incomplete
-                    } else if let Some(trigger) = trigger {
-                        CompletionTrigger::Character(trigger)
-                    } else {
-                        CompletionTrigger::Invoked
-                    };
-                    self.lsp.completion.due = Some((now + DEBOUNCE, trigger));
+                if !incomplete {
+                    return None;
+                }
+                if edited {
+                    self.lsp.completion.due = Some((now + DEBOUNCE, CompletionTrigger::Incomplete));
+                }
+            } else {
+                self.dismiss_lsp_completion();
+                if typed {
+                    let doc = self.editor.active()?;
+                    let after = cursor
+                        .head
+                        .checked_sub(1)
+                        .and_then(|at| doc.text().rope()?.get_char(at));
+                    let after = after.map(|ch| ch.to_string());
+                    let trigger = self.lsp_find(|_, caps| {
+                        let triggers = &caps.completion.as_ref()?.trigger_characters;
+                        triggers
+                            .iter()
+                            .find(|t| after.as_ref() == Some(*t))
+                            .cloned()
+                    });
+                    let quote = after.as_deref() == Some("\"") && self.is_manifest(cursor.doc);
+                    if trigger.is_some() || quote || cursor.head > cursor.start {
+                        let trigger = if let Some(trigger) = trigger {
+                            CompletionTrigger::Character(trigger)
+                        } else {
+                            CompletionTrigger::Invoked
+                        };
+                        self.lsp.completion.due = Some((now + DEBOUNCE, trigger));
+                    }
                 }
             }
         }
@@ -428,6 +439,8 @@ impl App {
             items: Vec::new(),
             sources: Vec::new(),
             filters: Vec::new(),
+            starts: Vec::new(),
+            filter_starts: Vec::new(),
             serial: self.lsp.completion.serial,
             resolved: Vec::new(),
             snippets: Vec::new(),
@@ -484,6 +497,17 @@ impl App {
                     .to_lowercase()
             })
             .collect();
+        let at: Vec<usize> = items
+            .iter()
+            .map(|item| filter_start(item, &text, encoding, cursor))
+            .collect();
+        let mut starts = at.clone();
+        starts.sort_unstable();
+        starts.dedup();
+        let filter_starts = at
+            .iter()
+            .map(|at| starts.binary_search(at).unwrap_or_default())
+            .collect();
         self.clear_completion_doc();
         self.lsp.completion.serial += 1;
         self.lsp.completion.list = Some(List {
@@ -495,6 +519,8 @@ impl App {
             items,
             sources,
             filters,
+            starts,
+            filter_starts,
             serial: self.lsp.completion.serial,
             snippets: Vec::new(),
             snippet_generation: 0,
@@ -506,13 +532,27 @@ impl App {
 
     /// 从完整列表与插件代码片段索引按当前前缀筛选，使用公共补全列表的行和滚动状态。
     fn show_completion_rows(&mut self, cursor: Cursor) {
-        let Some((language, query)) = self.editor.active().and_then(|doc| {
+        let starts = self
+            .lsp
+            .completion
+            .list
+            .as_ref()
+            .map_or(&[][..], |list| &list.starts);
+        let Some((language, query, queries)) = self.editor.active().and_then(|doc| {
             let rope = doc.text().rope()?;
+            let queries: Vec<String> = starts
+                .iter()
+                .map(|&start| {
+                    rope.get_slice(start..cursor.head)
+                        .map_or_else(String::new, |text| text.to_string().to_lowercase())
+                })
+                .collect();
             Some((
                 doc.highlighter.language().id,
                 rope.slice(cursor.start..cursor.head)
                     .to_string()
                     .to_lowercase(),
+                queries,
             ))
         }) else {
             return;
@@ -539,9 +579,13 @@ impl App {
         let mut hits: Vec<_> = list
             .items
             .iter()
-            .zip(&list.filters)
+            .zip(list.filters.iter().zip(&list.filter_starts))
             .enumerate()
-            .filter(|(_, (_, filter))| filter.starts_with(&query))
+            .filter(|(_, (_, (filter, start)))| {
+                queries
+                    .get(**start)
+                    .is_some_and(|query| filter.starts_with(query))
+            })
             .take(MATCHES)
             .map(|(i, (item, _))| Hit::LanguageServer(CompletionRow::new(i, item)))
             .collect();
@@ -930,6 +974,28 @@ fn map_through(
         end = end.checked_add_signed(grown)?;
     }
     Some(now.try_byte_to_char(start).ok()?..now.try_byte_to_char(end).ok()?)
+}
+
+/// 返回候选筛选文字在文本中的起点（字符位置）。
+///
+/// 取候选编辑范围的起点（插入与替换并存时取插入范围）。候选没有编辑、范围无法换算、起点晚于光标
+/// 或距光标超过 `PREFIX_CHARS` 个字符时，取已输入前缀的起点。
+fn filter_start(
+    item: &CompletionItem,
+    text: &Rope,
+    encoding: PositionEncoding,
+    cursor: Cursor,
+) -> usize {
+    let range = match &item.text_edit {
+        Some(CompletionEdit::Replace(edit)) => edit.range,
+        Some(CompletionEdit::InsertReplace { insert, .. }) => *insert,
+        None => return cursor.start,
+    };
+    encoding
+        .char_range(text, range)
+        .map(|at| at.start)
+        .filter(|&start| start <= cursor.head && cursor.head - start <= PREFIX_CHARS)
+        .unwrap_or(cursor.start)
 }
 
 /// 本地筛选只接受原光标处的连续插入。返回新插入的字符数。

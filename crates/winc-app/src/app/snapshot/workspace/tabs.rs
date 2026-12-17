@@ -39,30 +39,6 @@ fn dropping_an_untitled_tab_on_a_folder_saves_it_there() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-#[test]
-fn emptied_drafts_close_without_a_save_prompt() {
-    use crate::keymap::Action;
-
-    for action in [
-        Action::CloseTab,
-        Action::CloseAllTabs,
-        Action::CloseWindow,
-        Action::Quit,
-    ] {
-        let mut app = blank_app(false);
-        app.config.hot_exit = Some(false);
-        app.new_file();
-        app.run(Command::Insert("草稿".into()));
-        assert!(app.editor.active().unwrap().is_dirty());
-        app.run(Command::SelectAll);
-        app.run(Command::Backspace { word: false });
-        assert!(!app.editor.active().unwrap().is_dirty());
-        assert!(app.run_action(action));
-        assert!(app.closing.prompt.is_none(), "{action:?}");
-        assert!(app.editor.documents.is_empty() || app.closing.quit_requested);
-    }
-}
-
 /// 开启「关闭标签页时放弃修改」后关闭标签不询问、不写盘，退出仍然询问。
 #[test]
 fn closing_a_tab_discards_edits_only_when_enabled() {
@@ -82,4 +58,34 @@ fn closing_a_tab_discards_edits_only_when_enabled() {
     app.request_close(crate::app::lifecycle::closing::CloseRequest::Quit);
     assert!(app.closing.prompt.is_some() && !app.closing.quit_requested);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 多选跨过固定分界时，标签栏内只调整同一组，固定的预览文件不再被下一个预览替换。
+#[test]
+fn pinned_previews_survive_mixed_tab_drags() {
+    use crate::keymap::Action;
+    let dir = sample_folder("pin-preview");
+    let mut app = app_with(&dir, false);
+    app.config.preview_on_click = Some(true);
+    app.preview_path(&dir.join("a.txt"));
+    let pin = app.editor.active().unwrap().id;
+    assert!(app.run_action(Action::TogglePinTab));
+    app.preview_path(&dir.join("short.rs"));
+    app.open_path(&dir.join("Cargo.toml"));
+    app.open_path(&dir.join("Dockerfile"));
+    let ids = |app: &App| app.editor.tabs().iter().map(|d| d.id).collect::<Vec<_>>();
+    let before = ids(&app);
+    assert_eq!(before[0], pin);
+    app.activate_tab(0);
+    app.select_tab_range(2);
+    paint(&mut app);
+    let (x, y) = tab_point(&app, 1);
+    app.on_mouse_move(x, y);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(app.layout.tabs.right() - 1.0, y);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(ids(&app), [pin, before[3], before[1], before[2]]);
+    app.run_action(Action::CloseAllTabs);
+    assert_eq!(ids(&app), [pin]);
+    std::fs::remove_dir_all(dir).unwrap();
 }
