@@ -235,3 +235,4 @@ winc 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later�
 - [ ] 浮动查找时, 侧栏是否有显示查找界面的必要
 - [x] markdown 中 table, 超出文字显示宽度范围
 - [ ] 欢迎界面改为双列, 左侧最近文件或目录, 且上下分开显示, 右侧显示常用共嗯
+- [ ] 冲突合并参照 jetbrain 实现
