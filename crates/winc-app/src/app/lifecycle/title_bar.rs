@@ -67,18 +67,20 @@ pub(crate) const CAPTION_BUTTON_W: f32 = 40.0;
 #[cfg(windows)]
 pub(crate) const CAPTION_BUTTON_H: f32 = 32.0;
 
-/// 一个窗口按钮的宽度与相邻按钮的间距（逻辑像素）：Windows 上按钮无缝相接，其它平台彼此相隔
-/// `BUTTON_GAP`。
-#[cfg(windows)]
-const CONTROL_SLOT: (f32, f32) = (CAPTION_BUTTON_W, 0.0);
-/// 一个窗口按钮的宽度与相邻按钮的间距（逻辑像素）：Windows 上按钮无缝相接，其它平台彼此相隔
-/// `BUTTON_GAP`。
-#[cfg(not(windows))]
-const CONTROL_SLOT: (f32, f32) = (BUTTON, BUTTON_GAP);
+/// 一个窗口按钮的宽度与相邻按钮的间距（逻辑像素）。
+///
+/// Windows 紧凑模式贴边无缝（caption）；标准模式与其它平台相同，为顶栏内缩进的小按钮。
+fn control_slot(mode: winc_config::DisplayMode) -> (f32, f32) {
+    #[cfg(windows)]
+    if crate::theme::island_margin(mode) <= 0.0 {
+        return (CAPTION_BUTTON_W, 0.0);
+    }
+    (BUTTON, BUTTON_GAP)
+}
 
-/// 一组窗口按钮占据的宽度（逻辑像素）：`count` 个按钮，按 [`CONTROL_SLOT`] 排列；没有按钮时为 0。
-fn controls_width(count: usize) -> f32 {
-    let (width, gap) = CONTROL_SLOT;
+/// 一组窗口按钮占据的宽度（逻辑像素）：`count` 个按钮，按 [`control_slot`] 排列；没有按钮时为 0。
+fn controls_width(mode: winc_config::DisplayMode, count: usize) -> f32 {
+    let (width, gap) = control_slot(mode);
     match count {
         0 => 0.0,
         n => n as f32 * width + (n - 1) as f32 * gap,
@@ -129,6 +131,7 @@ impl App {
     /// 不由应用绘制标题栏或窗口全屏时为空矩形。Windows 上贴窗口右上角；其它平台缩进并垂直居中。
     pub(in crate::app) fn place_window_controls(&mut self) {
         let window = self.layout.window;
+        let mode = self.display_mode();
         let (inset, mut top, height) = self.controls_placement();
         // 独立设置窗口：按设置顶栏高度垂直居中（上游），高度仍用本平台的按钮高度。
         if self.is_settings_window() {
@@ -136,12 +139,12 @@ impl App {
         }
         // 一组按钮的矩形：`x` 是这一组最左边一个按钮的左边缘。
         let group = |controls: &[WindowControl], x: f32| {
-            Rect::new(x, top, controls_width(controls.len()), height)
+            Rect::new(x, top, controls_width(mode, controls.len()), height)
         };
         let shown = self.window.controls && !self.window.fullscreen;
         let buttons = &self.window.buttons;
         let right = (shown && !buttons.right.is_empty()).then(|| {
-            let x = window.right() - inset - controls_width(buttons.right.len());
+            let x = window.right() - inset - controls_width(mode, buttons.right.len());
             group(&buttons.right, x)
         });
         // 左端的按钮贴着窗口左上角，与右端到窗口右边缘的距离相同。
@@ -169,22 +172,22 @@ impl App {
         if !self.window.controls || self.window.fullscreen || left.is_empty() {
             return 0.0;
         }
-        self.controls_placement().0 + controls_width(left.len())
+        let mode = self.display_mode();
+        self.controls_placement().0 + controls_width(mode, left.len())
     }
 
     /// 一组窗口按钮离窗口左右边缘的距离、顶端与高度（逻辑像素），与 `place_window_controls` 的放置
-    /// 一致。Windows 上贴窗口右上角、高 [`CAPTION_BUTTON_H`]；其它平台缩进并在顶栏内垂直居中，缩进
-    /// 随显示模式变化。
+    /// 一致。
+    ///
+    /// Windows 紧凑模式贴窗口右上角、高 [`CAPTION_BUTTON_H`]；标准模式与其它平台相同：缩进并在
+    /// 顶栏内垂直居中，避免贴边宽按钮与岛卡片顶栏错位。
     fn controls_placement(&self) -> (f32, f32, f32) {
+        let margin = crate::theme::island_margin(self.display_mode());
         #[cfg(windows)]
-        {
-            (0.0, 0.0, CAPTION_BUTTON_H)
+        if margin <= 0.0 {
+            return (0.0, 0.0, CAPTION_BUTTON_H);
         }
-        #[cfg(not(windows))]
-        {
-            let margin = crate::theme::island_margin(self.display_mode());
-            (margin + 6.0, margin + (TOP_BAR - BUTTON) / 2.0, BUTTON)
-        }
+        (margin + 6.0, margin + (TOP_BAR - BUTTON) / 2.0, BUTTON)
     }
 
     /// 本窗口红绿灯右端距窗口左边缘的距离（逻辑像素）。
@@ -229,7 +232,7 @@ impl App {
     ///
     /// 每帧绘制时调用，逐个产出而不分配内存。
     pub(crate) fn window_control_rects(&self) -> impl Iterator<Item = (Rect, WindowControl)> + '_ {
-        let (width, gap) = CONTROL_SLOT;
+        let (width, gap) = control_slot(self.display_mode());
         self.control_groups()
             .into_iter()
             .filter(|(group, _, _)| group.w > 0.0)
@@ -250,7 +253,7 @@ impl App {
     ) -> impl Iterator<Item = (Rect, WindowControl)> + '_ {
         let maximized = self.window_maximized();
         let window = self.layout.window;
-        let (width, gap) = CONTROL_SLOT;
+        let (width, gap) = control_slot(self.display_mode());
         self.control_groups()
             .into_iter()
             .filter(|(group, _, _)| group.w > 0.0)

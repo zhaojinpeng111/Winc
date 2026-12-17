@@ -24,10 +24,12 @@ pub(in crate::view) fn draw_window_controls(app: &App, frame: &mut Frame<'_>) {
     }
     let p = &*app.palette;
     let window = app.layout.window;
+    // Windows 紧凑模式用贴边 caption 悬停；标准模式与其它平台一样用圆角小按钮。
+    let caption = cfg!(windows) && crate::theme::island_margin(app.display_mode()) <= 0.0;
     for (button, control) in app.window_control_rects() {
         let hovered = app.pointer.hover == Hover::WindowControl(control);
         let close = control == WindowControl::Close;
-        let color = window_control_color(frame, p, button, window, hovered, close);
+        let color = window_control_color(frame, p, button, window, hovered, close, caption);
         let at = center(button);
         match control {
             WindowControl::Minimize => icons::minimize(frame, at, 10.0, color, button),
@@ -41,6 +43,8 @@ pub(in crate::view) fn draw_window_controls(app: &App, frame: &mut Frame<'_>) {
 }
 
 /// 窗口按钮的图标颜色，并按平台画好悬停底。
+///
+/// `caption` 为真时用 Windows 贴边标题栏风格（直角悬停、关闭固定红底）；否则与顶栏其它按钮相同。
 fn window_control_color(
     frame: &mut Frame<'_>,
     p: &Palette,
@@ -48,9 +52,9 @@ fn window_control_color(
     window: Rect,
     hovered: bool,
     close: bool,
+    caption: bool,
 ) -> Color {
-    #[cfg(windows)]
-    {
+    if caption {
         // Win11 关闭按钮悬停红（#C42B1C）与白叉，不随应用主题变。
         const CLOSE_HOVER: Color = Color::hex(0xC42B1C);
         const CLOSE_ICON: Color = Color::hex(0xFFFFFF);
@@ -62,17 +66,14 @@ fn window_control_color(
             frame.rect_clipped(button, 0.0, p.hover, window);
             return p.text;
         }
-        p.text_muted
+        return p.text_muted;
     }
-    #[cfg(not(windows))]
-    {
-        if close && hovered {
-            frame.rect_clipped(button, RADIUS_ROW, p.error, window);
-            return p.text_on_accent;
-        }
-        draw_button(frame, p, button, window, hovered, false);
-        if hovered { p.text } else { p.text_muted }
+    if close && hovered {
+        frame.rect_clipped(button, RADIUS_ROW, p.error, window);
+        return p.text_on_accent;
     }
+    draw_button(frame, p, button, window, hovered, false);
+    if hovered { p.text } else { p.text_muted }
 }
 
 /// 标签的宽度和上面显示的文本：文件名；同名文件的标签在名称后加上级目录名以区分。

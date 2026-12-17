@@ -290,6 +290,7 @@ const UI: &[Field] = &[
     },
     Field {
         key: "displayMode",
+        hint: Hint::String,
         read: |config, value, name, problems| {
             config.ui_display_mode = match value.as_str() {
                 Some("standard") => Some(DisplayMode::Standard),
